@@ -31,20 +31,20 @@ This compiles the code and runs the JUnit 5 tests.
 ## Run
 
 ```
-mvn exec:java -Dexec.args="--floor 0 --floors 3 --elevators 2"
+mvn exec:java -Dexec.args="--floor 0 --floors 4 --elevators 2"
 ```
 
 or, after `mvn package`:
 
 ```
-java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --elevators 2
+java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 4 --elevators 2
 ```
 
 ### Arguments
 
 | Argument       | Meaning                                   | Default     |
 |----------------|-------------------------------------------|-------------|
-| `--floor N`    | Installation floor (required)             | —           |
+| `--floor N`    | Installation floor                        | 0           |
 | `--floors C`   | Number of floor levels, ground 0 included (3–200) | 4 (floors 0–3) |
 | `--elevators K`| Number of elevators                       | 2           |
 | `--host H`     | Central-system host (reserved for REST)   | localhost   |
@@ -94,4 +94,4 @@ elevator letter. Replace the one line in `Main` that constructs
 - Non-numeric input -> hint, loop continues
 - Floor out of range -> range message, loop continues
 - Origin == destination -> "already on floor N" message
-- Missing `--floor` or bad argument -> error + usage, exit code 2
+- Bad argument -> error + usage, exit code 2
