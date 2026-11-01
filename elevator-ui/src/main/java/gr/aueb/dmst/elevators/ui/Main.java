@@ -15,8 +15,8 @@ import java.nio.charset.StandardCharsets;
  */
 public final class Main {
 
-    /** Ground floor plus three floors, i.e. floors 0..3. */
-    private static final int DEFAULT_FLOOR_COUNT = 4;
+    /** Ground floor plus two floors, i.e. floors 0..2. */
+    private static final int DEFAULT_FLOOR_COUNT = 3;
 
     private static final int DEFAULT_ELEVATOR_COUNT = 2;
 

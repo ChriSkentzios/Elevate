@@ -31,13 +31,13 @@ This compiles the code and runs the JUnit 5 tests.
 ## Run
 
 ```
-mvn exec:java -Dexec.args="--floor 0 --floors 4 --elevators 2"
+mvn exec:java -Dexec.args="--floor 0 --floors 3 --elevators 2"
 ```
 
 or, after `mvn package`:
 
 ```
-java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 4 --elevators 2
+java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --elevators 2
 ```
 
 ### Arguments
@@ -45,7 +45,7 @@ java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 4 --elevators 2
 | Argument       | Meaning                                   | Default     |
 |----------------|-------------------------------------------|-------------|
 | `--floor N`    | Installation floor                        | 0           |
-| `--floors C`   | Number of floor levels, ground 0 included (3–200) | 4 (floors 0–3) |
+| `--floors C`   | Number of floor levels, ground 0 included (3–200) | 3 (floors 0–2) |
 | `--elevators K`| Number of elevators                       | 2           |
 | `--host H`     | Central-system host (reserved for REST)   | localhost   |
 | `--port P`     | Central-system port (reserved for REST)   | 8080        |
@@ -55,14 +55,14 @@ Floors are numbered from `0` (ground floor) upward.
 ## Example session
 
 ```
-Elevator interface - floor 0 (floors 0 to 3).
+Elevator interface - floor 0 (floors 0 to 2).
 Enter your destination floor, or "quit" to exit.
-Destination floor> 3
+Destination floor> 2
   Take elevator A.
 Destination floor> abc
   "abc" is not a floor number. Please type a whole number.
 Destination floor> 9
-  Floor 9 is out of range (0 to 3).
+  Floor 9 is out of range (0 to 2).
 Destination floor> 0
   You are already on floor 0.
 Destination floor> quit
