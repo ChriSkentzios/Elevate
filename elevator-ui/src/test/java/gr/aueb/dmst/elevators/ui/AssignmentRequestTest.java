@@ -12,15 +12,15 @@ class AssignmentRequestTest {
 
     @BeforeEach
     void setUp() {
-        building = new BuildingConfiguration(0, 4);
+        building = new BuildingConfiguration(0, 3);
     }
 
     @Test
     void validRequestKeepsItsFloors() throws ElevatorRequestException {
         final AssignmentRequest request =
-            AssignmentRequest.of(0, 3, building);
+            AssignmentRequest.of(0, 2, building);
         assertEquals(0, request.getOriginFloor());
-        assertEquals(3, request.getDestinationFloor());
+        assertEquals(2, request.getDestinationFloor());
     }
 
     @Test

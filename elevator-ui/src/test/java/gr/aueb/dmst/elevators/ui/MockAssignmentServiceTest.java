@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 class MockAssignmentServiceTest {
 
     private final BuildingConfiguration building =
-        new BuildingConfiguration(0, 4);
+        new BuildingConfiguration(0, 3);
 
     private AssignmentRequest request(final int from, final int to)
             throws ElevatorRequestException {

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 class ConsoleUserInterfaceTest {
 
     private final BuildingConfiguration building =
-        new BuildingConfiguration(0, 4);
+        new BuildingConfiguration(0, 3);
 
     /**
      * @param floor The installation floor.
@@ -41,7 +41,7 @@ class ConsoleUserInterfaceTest {
 
     @Test
     void validDestinationShowsAssignedElevator() throws IOException {
-        final String out = run(0, "3\nquit\n");
+        final String out = run(0, "2\nquit\n");
         assertTrue(out.contains("Take elevator A."), out);
     }
 
