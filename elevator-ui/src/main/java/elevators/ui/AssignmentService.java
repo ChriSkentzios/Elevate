@@ -1,4 +1,4 @@
-package gr.aueb.dmst.elevators.ui;
+package elevators.ui;
 
 /**
  * Supplies an elevator assignment for a request. The console depends only

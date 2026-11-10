@@ -1,4 +1,4 @@
-package gr.aueb.dmst.elevators.ui;
+package elevators.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

@@ -1,4 +1,4 @@
-package gr.aueb.dmst.elevators.ui;
+package elevators.ui;
 
 /**
  * Stand-in for the central control system while the REST contract is being

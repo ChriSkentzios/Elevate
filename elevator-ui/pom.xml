@@ -42,7 +42,7 @@
         <artifactId>exec-maven-plugin</artifactId>
         <version>3.5.0</version>
         <configuration>
-          <mainClass>gr.aueb.dmst.elevators.ui.Main</mainClass>
+          <mainClass>elevators.ui.Main</mainClass>
         </configuration>
       </plugin>
 
@@ -54,7 +54,7 @@
         <configuration>
           <archive>
             <manifest>
-              <mainClass>gr.aueb.dmst.elevators.ui.Main</mainClass>
+              <mainClass>elevators.ui.Main</mainClass>
             </manifest>
           </archive>
         </configuration>

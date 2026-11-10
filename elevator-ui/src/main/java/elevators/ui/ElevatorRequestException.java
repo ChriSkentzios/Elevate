@@ -1,4 +1,4 @@
-package gr.aueb.dmst.elevators.ui;
+package elevators.ui;
 
 /**
  * Thrown when an elevator cannot be assigned to a user request.
