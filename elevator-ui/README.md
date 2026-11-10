@@ -46,9 +46,9 @@ java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --elevators 2
 |----------------|-------------------------------------------|-------------|
 | `--floor N`    | Installation floor                        | 0           |
 | `--floors C`   | Number of floor levels, ground 0 included (3–200) | 3 (floors 0–2) |
-| `--elevators K`| Number of elevators                       | 2           |
+| `--elevators K`| Number of elevators (2–20)                | 2           |
 | `--host H`     | Central-system host (reserved for REST)   | localhost   |
-| `--port P`     | Central-system port (reserved for REST)   | 8080        |
+| `--port P`     | Central-system port, 1–65535 (reserved for REST) | 8080 |
 
 Floors are numbered from `0` (ground floor) upward.
 
@@ -94,4 +94,4 @@ elevator letter. Replace the one line in `Main` that constructs
 - Non-numeric input -> hint, loop continues
 - Floor out of range -> range message, loop continues
 - Origin == destination -> "already on floor N" message
-- Bad argument -> error + usage, exit code 2
+- Bad argument, or a value outside its limits -> error + usage, exit code 2
