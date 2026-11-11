@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
  * Command-line entry point.
  *
  * <pre>
- *   Usage: elevator-ui --floor N [--host H] [--port P]
+ *   Usage: elevator-ui [--floor N] [--host H] [--port P]
  *                      [--floors C] [--elevators K]
  * </pre>
  */
@@ -20,9 +20,19 @@ public final class Main {
 
     private static final int DEFAULT_ELEVATOR_COUNT = 2;
 
+    /** Smallest number of elevators allowed by the specification. */
+    private static final int MIN_ELEVATOR_COUNT = 2;
+
+    /** Largest number of elevators allowed by the specification. */
+    private static final int MAX_ELEVATOR_COUNT = 20;
+
     private static final String DEFAULT_HOST = "localhost";
 
     private static final int DEFAULT_PORT = 8080;
+
+    private static final int MIN_PORT = 1;
+
+    private static final int MAX_PORT = 65535;
 
     private static final int GROUND_FLOOR = 0;
 
@@ -120,13 +130,17 @@ public final class Main {
                         hostName = nextValue(args, ++i);
                         break;
                     case "--port":
-                        portNumber = intValue(arg, nextValue(args, ++i));
+                        portNumber = rangedValue(arg,
+                            nextValue(args, ++i), MIN_PORT, MAX_PORT);
                         break;
                     case "--floors":
-                        floors = intValue(arg, nextValue(args, ++i));
+                        floors = rangedValue(arg, nextValue(args, ++i),
+                            BuildingConfiguration.MIN_FLOOR_COUNT,
+                            BuildingConfiguration.MAX_FLOOR_COUNT);
                         break;
                     case "--elevators":
-                        elevators = intValue(arg, nextValue(args, ++i));
+                        elevators = rangedValue(arg, nextValue(args, ++i),
+                            MIN_ELEVATOR_COUNT, MAX_ELEVATOR_COUNT);
                         break;
                     default:
                         throw new IllegalArgumentException(
@@ -159,10 +173,32 @@ public final class Main {
         }
 
         /**
+         * Parses a whole number and rejects it while the arguments are
+         * read, so a bad value is reported as an argument error.
+         *
+         * @param flag The argument name, used in the error message.
+         * @param value The text given for the argument.
+         * @param min The smallest accepted value.
+         * @param max The largest accepted value.
+         * @return The parsed number, between min and max inclusive.
+         */
+        private static int rangedValue(final String flag,
+                                       final String value,
+                                       final int min, final int max) {
+            final int number = intValue(flag, value);
+            if (number < min || number > max) {
+                throw new IllegalArgumentException(
+                    flag + " must be between " + min + " and " + max
+                    + ", got " + number + ".");
+            }
+            return number;
+        }
+
+        /**
          * @return A one-line usage hint.
          */
         static String usage() {
-            return "Usage: elevator-ui --floor N [--host H] [--port P] "
+            return "Usage: elevator-ui [--floor N] [--host H] [--port P] "
                 + "[--floors C] [--elevators K]";
         }
 
