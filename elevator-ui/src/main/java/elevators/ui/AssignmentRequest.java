@@ -1,4 +1,4 @@
-package gr.aueb.dmst.elevators.ui;
+package elevators.ui;
 
 /**
  * A request for an elevator: where the user is and where they want to go.

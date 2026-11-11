@@ -1,4 +1,4 @@
-package gr.aueb.dmst.elevators.ui;
+package elevators.ui;
 
 import java.io.BufferedReader;
 import java.io.IOException;

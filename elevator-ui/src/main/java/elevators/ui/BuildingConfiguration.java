@@ -1,4 +1,4 @@
-package gr.aueb.dmst.elevators.ui;
+package elevators.ui;
 
 /**
  * The floor bounds of the building. Floors are numbered from the ground
