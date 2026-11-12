@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter
+    xmlns="https://github.com/spotbugs/filter/3.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0
+                        https://raw.githubusercontent.com/spotbugs/spotbugs/master/spotbugs/etc/findbugsfilter.xsd">
+
+  <!--
+    ConsoleUserInterface keeps the PrintStream it is given (EI_EXPOSE_REP2:
+    "may expose internal representation by storing an externally mutable
+    object").
+
+    This is intended. The streams are supplied by the caller on purpose,
+    so that the dialogue can be driven by in-memory streams in the unit
+    tests, and a stream cannot be defensively copied.
+
+    The match is limited to this one class, field and bug pattern. Any
+    other SpotBugs finding still fails the build.
+  -->
+  <Match>
+    <Class name="elevators.ui.ConsoleUserInterface"/>
+    <Field name="output"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+</FindBugsFilter>
