@@ -7,11 +7,11 @@ package elevators.ui;
  */
 public interface AssignmentService {
 
-    /**
-     * @param request The validated origin and destination.
-     * @return The identifier letter of the assigned elevator.
-     * @throws ElevatorRequestException If no elevator can be assigned.
-     */
-    String requestElevator(AssignmentRequest request)
-            throws ElevatorRequestException;
+  /**
+   * @param request The validated origin and destination.
+   * @return The identifier letter of the assigned elevator.
+   * @throws ElevatorRequestException If no elevator can be assigned.
+   */
+  String requestElevator(AssignmentRequest request)
+          throws ElevatorRequestException;
 }

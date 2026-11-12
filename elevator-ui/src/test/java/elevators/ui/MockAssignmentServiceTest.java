@@ -7,34 +7,34 @@ import org.junit.jupiter.api.Test;
 
 class MockAssignmentServiceTest {
 
-    private final BuildingConfiguration building =
-        new BuildingConfiguration(0, 3);
+  private final BuildingConfiguration building =
+      new BuildingConfiguration(0, 3);
 
-    private AssignmentRequest request(final int from, final int to)
-            throws ElevatorRequestException {
-        return AssignmentRequest.of(from, to, building);
-    }
+  private AssignmentRequest request(final int from, final int to)
+          throws ElevatorRequestException {
+    return AssignmentRequest.of(from, to, building);
+  }
 
-    @Test
-    void twoElevatorsAreAssignedInRotation()
-            throws ElevatorRequestException {
-        final MockAssignmentService service = new MockAssignmentService(2);
-        assertEquals("A", service.requestElevator(request(0, 2)));
-        assertEquals("B", service.requestElevator(request(0, 1)));
-        assertEquals("A", service.requestElevator(request(2, 0)));
-        assertEquals("B", service.requestElevator(request(1, 0)));
-    }
+  @Test
+  void twoElevatorsAreAssignedInRotation()
+          throws ElevatorRequestException {
+    final MockAssignmentService service = new MockAssignmentService(2);
+    assertEquals("A", service.requestElevator(request(0, 2)));
+    assertEquals("B", service.requestElevator(request(0, 1)));
+    assertEquals("A", service.requestElevator(request(2, 0)));
+    assertEquals("B", service.requestElevator(request(1, 0)));
+  }
 
-    @Test
-    void nullRequestIsRejected() {
-        final MockAssignmentService service = new MockAssignmentService(2);
-        assertThrows(ElevatorRequestException.class,
-            () -> service.requestElevator(null));
-    }
+  @Test
+  void nullRequestIsRejected() {
+    final MockAssignmentService service = new MockAssignmentService(2);
+    assertThrows(ElevatorRequestException.class,
+        () -> service.requestElevator(null));
+  }
 
-    @Test
-    void elevatorCountBelowOneIsRejected() {
-        assertThrows(IllegalArgumentException.class,
-            () -> new MockAssignmentService(0));
-    }
+  @Test
+  void elevatorCountBelowOneIsRejected() {
+    assertThrows(IllegalArgumentException.class,
+        () -> new MockAssignmentService(0));
+  }
 }
