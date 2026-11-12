@@ -28,6 +28,11 @@ mvn package
 
 This compiles the code and runs the JUnit 5 tests.
 
+The tests use only in-memory streams: no console, network or timing. The
+whole program is tested through `Main.run`, which takes the arguments and
+the input, output and error streams and returns the exit code; `main` only
+passes it the standard streams and ends the process with that code.
+
 ## Quality tools
 
 ```

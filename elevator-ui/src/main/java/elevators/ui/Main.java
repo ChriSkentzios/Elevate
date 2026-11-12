@@ -2,7 +2,9 @@ package elevators.ui;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -38,33 +40,63 @@ public final class Main {
 
   private static final int DEFAULT_INSTALLATION_FLOOR = 0;
 
+  /** Exit code after a normal run. */
+  private static final int EXIT_OK = 0;
+
+  /** Exit code when reading the user's input failed. */
+  private static final int EXIT_READ_ERROR = 1;
+
+  /** Exit code for an unknown, incomplete or out-of-range argument. */
+  private static final int EXIT_BAD_ARGUMENT = 2;
+
   private Main() {
   }
 
   /**
+   * Starts the interface on the standard streams and ends the process
+   * with a non-zero exit code if it could not run to the end.
+   *
    * @param args Command-line arguments.
    */
   public static void main(final String[] args) {
+    final int exitCode = run(args, System.in, System.out, System.err);
+    if (exitCode != EXIT_OK) {
+      System.exit(exitCode);
+    }
+  }
+
+  /**
+   * Runs the interface on the given streams. Everything {@link #main}
+   * does happens here, except ending the process, so that the unit tests
+   * can call it with in-memory streams and check the exit code.
+   *
+   * @param args Command-line arguments.
+   * @param in Where user input is read from.
+   * @param out Where prompts and results are written.
+   * @param err Where error messages are written.
+   * @return The exit code: 0 after a normal run, 2 for a bad argument,
+   *     1 if reading the input failed.
+   */
+  static int run(final String[] args, final InputStream in,
+                 final PrintStream out, final PrintStream err) {
     final CommandLineOptions options;
     try {
       options = CommandLineOptions.parse(args);
     } catch (final IllegalArgumentException e) {
-      System.err.println("Error: " + e.getMessage());
-      System.err.println(CommandLineOptions.usage());
-      System.exit(2);
-      return;
+      err.println("Error: " + e.getMessage());
+      err.println(CommandLineOptions.usage());
+      return EXIT_BAD_ARGUMENT;
     }
 
     final BuildingConfiguration building =
         new BuildingConfiguration(GROUND_FLOOR, options.getFloorCount());
 
     if (!building.isValidFloor(options.getInstallationFloor())) {
-      System.err.println("Error: installation floor "
+      err.println("Error: installation floor "
           + options.getInstallationFloor()
           + " is outside the building (" + building.getLowestFloor()
           + " to " + building.getHighestFloor() + ").");
-      System.exit(2);
-      return;
+      return EXIT_BAD_ARGUMENT;
     }
 
     // TODO(team): swap in a RestAssignmentService built from
@@ -73,17 +105,18 @@ public final class Main {
         new MockAssignmentService(options.getElevatorCount());
 
     final BufferedReader reader = new BufferedReader(
-        new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        new InputStreamReader(in, StandardCharsets.UTF_8));
     final ConsoleUserInterface ui = new ConsoleUserInterface(
         options.getInstallationFloor(), building, service,
-        reader, System.out);
+        reader, out);
 
     try {
       ui.run();
     } catch (final IOException e) {
-      System.err.println("Error reading input: " + e.getMessage());
-      System.exit(1);
+      err.println("Error reading input: " + e.getMessage());
+      return EXIT_READ_ERROR;
     }
+    return EXIT_OK;
   }
 
   /** The settings the interface was started with. */

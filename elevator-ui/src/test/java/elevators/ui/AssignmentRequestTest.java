@@ -24,6 +24,12 @@ class AssignmentRequestTest {
   }
 
   @Test
+  void textFormNamesBothFloors() throws ElevatorRequestException {
+    assertEquals("AssignmentRequest{from=0, to=2}",
+        AssignmentRequest.of(0, 2, building).toString());
+  }
+
+  @Test
   void sameOriginAndDestinationIsRejected() {
     final ElevatorRequestException thrown = assertThrows(
         ElevatorRequestException.class,

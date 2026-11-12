@@ -2,6 +2,7 @@ package elevators.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +62,67 @@ class CommandLineOptionsTest {
         IllegalArgumentException.class, () -> parse("--floors", "2"));
     assertEquals("--floors must be between 3 and 200, got 2.",
         e.getMessage());
+  }
+
+  @Test
+  void portLimitsAreAccepted() {
+    assertEquals(1, parse("--port", "1").getPort());
+    assertEquals(65535, parse("--port", "65535").getPort());
+  }
+
+  @Test
+  void hostAndPortDefaultToLocalCentralSystem() {
+    final Main.CommandLineOptions options = parse();
+    assertEquals("localhost", options.getHost());
+    assertEquals(8080, options.getPort());
+  }
+
+  @Test
+  void hostArgumentOverridesDefault() {
+    assertEquals("central.example",
+        parse("--host", "central.example").getHost());
+  }
+
+  @Test
+  void floorArgumentSetsInstallationFloor() {
+    assertEquals(2, parse("--floor", "2").getInstallationFloor());
+  }
+
+  @Test
+  void laterArgumentOverridesEarlierOne() {
+    assertEquals(7,
+        parse("--floors", "5", "--floors", "7").getFloorCount());
+  }
+
+  @Test
+  void unknownArgumentIsRejectedByName() {
+    final IllegalArgumentException e = assertThrows(
+        IllegalArgumentException.class, () -> parse("--speed"));
+    assertEquals("Unknown argument: --speed", e.getMessage());
+  }
+
+  @Test
+  void argumentWithoutValueIsRejectedByName() {
+    final IllegalArgumentException e = assertThrows(
+        IllegalArgumentException.class, () -> parse("--host"));
+    assertEquals("Missing value after --host.", e.getMessage());
+  }
+
+  @Test
+  void nonNumericValueIsRejectedWithTheTextGiven() {
+    final IllegalArgumentException e = assertThrows(
+        IllegalArgumentException.class, () -> parse("--port", "http"));
+    assertEquals("--port expects a whole number, got \"http\".",
+        e.getMessage());
+  }
+
+  @Test
+  void usageListsEveryArgument() {
+    final String usage = Main.CommandLineOptions.usage();
+    for (final String flag : new String[] {
+        "--floor", "--host", "--port", "--floors", "--elevators"}) {
+      assertTrue(usage.contains("[" + flag + " "), usage);
+    }
   }
 
   private static Main.CommandLineOptions parse(final String... args) {
