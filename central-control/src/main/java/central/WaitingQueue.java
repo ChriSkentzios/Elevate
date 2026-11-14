@@ -3,79 +3,47 @@ import java.util.Queue;
 
 public class WaitingQueue {
 
-    private static final int CAPACITY = 50;
+    private static final int CAPACITY = 50; //χωρητικότητα ουράς αιτημάτων
 
-    private static final Queue<Integer> startFloors =
-            new LinkedList<>();
+    private static final Queue<Request> waitingqueue = new LinkedList<>(); //δημιουργία oυράς αιτημάτων
 
-    private static final Queue<Integer> destinationFloors =
-            new LinkedList<>();
+    public static class Request {
 
-    private static final Queue<Double> waitingTimes =
-            new LinkedList<>();
+        private final int startfloor;
+        private final int destfloor;
 
-    public static synchronized boolean addRequest(
-            int startFloor, int destinationFloor) {
+        public Request(int startfloor, int destfloor) { //κατασκευααστής αιτημάτων χρηστών
+            this.startfloor = startfloor;
+            this.destfloor = destfloor;
+        }
 
-        if (startFloors.size() >= CAPACITY) {
+        public int getStartfloor() { // επιστροφή ορόφου παραλαβής επιβάτη όταν ελευθερωθεί ανελκυστήρας
+            return startfloor;
+        }
+
+        public int getDestfloor(){ // επιστροφή ορόφου προορισμού χήστη όταν ελευθερωθεί ανελκυστήρας
+            return destfloor;
+        }
+    }
+
+    public static synchronized boolean addRequest(int startfloor, int destfloor) { //προσθήκη αιτήματος στην ουρά εφόσον δεν είναι γεμάτη
+        if (waitingqueue.size() >= CAPACITY) {
             return false;
+        } else {
+            waitingqueue.add(new Request(startfloor, destfloor));
+            return true;
         }
-
-        startFloors.add(startFloor);
-        destinationFloors.add(destinationFloor);
-
-        // Ο controller θα υπολογίσει τον χρόνο.
-        waitingTimes.add(-1.0);
-
-        return true;
     }
 
-    // Ο controller αποθηκεύει την εκτίμηση χρόνου αναμονής.
-    public static synchronized void setWaitingTime(
-            double waitingTime) {
+    public static synchronized Request firstRequest() { // επιστρέφει το 1ο αίτημα 
+       return waitingqueue.peek();
+    }    
 
-        if (waitingTimes.isEmpty()) {
-            return;
-        }
-
-        if (waitingTime < 0) {
-            throw new IllegalArgumentException(
-                    "Waiting time cannot be negative");
-        }
-
-        Queue<Double> updatedTimes = new LinkedList<>(waitingTimes);
-        updatedTimes.remove();
-        updatedTimes.add(waitingTime);
-
-        waitingTimes.clear();
-        waitingTimes.addAll(updatedTimes);
+    public static synchronized void removeRequest() { // αφαιρεί το 1ο στοιχείο της ουράς
+        waitingqueue.poll();
     }
 
-    public static synchronized double getWaitingTime() {
-        if (waitingTimes.isEmpty()) {
-            return 0;
-        }
-
-        double waitingTime = waitingTimes.peek();
-
-        // -1 σημαίνει ότι δεν έχει υπολογιστεί ακόμη.
-        return waitingTime;
-    }
-
-    public static synchronized int getNextStartFloor() {
-        return startFloors.isEmpty() ? -1 : startFloors.peek();
-    }
-
-    public static synchronized int getNextDestinationFloor() {
-        return destinationFloors.isEmpty()
-                ? -1 : destinationFloors.peek();
-    }
-
-    public static synchronized void removeRequest() {
-        if (!startFloors.isEmpty()) {
-            startFloors.remove();
-            destinationFloors.remove();
-            waitingTimes.remove();
-        }
+    public static synchronized boolean EmptyQueue() {
+       return waitingqueue.isEmpty();
     }
 }
