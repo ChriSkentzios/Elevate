@@ -1,14 +1,13 @@
 public class ElevatorRoute {
     
-    public static Elevator A = new Elevator(1);
-    public static Elevator B = new Elevator(2);
+    public static Elevator A = new Elevator(0);
+    public static Elevator B = new Elevator(1);
     public static void main(String[] args) {
         
         int elevateId = ElevatorAlgorithm.getElevator();
         int route = ElevatorAlgorithm.getRoute();
-        int destination = ElevatorAlgorithm.getDestination();
 
-        Path.executeRoute(elevateId, route, destination);
+        Path.executeRoute(elevateId, route);
         
         showStatus(A);
         showStatus(B);
