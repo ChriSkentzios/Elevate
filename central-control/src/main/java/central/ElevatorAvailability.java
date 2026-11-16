@@ -1,46 +1,64 @@
 public class ElevatorAvailability {
 
-    public static int[] people = new int[2];
-    public static boolean[] available = new boolean[2];
+    private static final int ELEVATOR_COUNT = 2;
+    private static final int CAPACITY = 12;
 
-    static {
-        for (int i = 0; i < 2; i++) {
+    private static final int[] people = new int[ELEVATOR_COUNT]; //δημιουργία πίνακα ατόμων ανά ασανσέρ
+
+    private static final boolean[] available = new boolean[ELEVATOR_COUNT]; //δημιουργία λογικού πίνακα χωρητικότητας
+
+    static {// αρχικοποίηση πινάκων
+        for (int i = 0; i < ELEVATOR_COUNT; i++) {
             people[i] = 0;
             available[i] = true;
         }
     }
-    
+
+    private static void validateElevator(int elevator) {
+        if (elevator < 0 || elevator >= ELEVATOR_COUNT) {
+        throw new IllegalArgumentException("Invalid elevator index");
+        }
+    }
+
     public static synchronized boolean getAvailability(int elevator) {
+        validateElevator(elevator);
         return available[elevator];
     }
 
+    public static synchronized int getPeople(int elevator) {
+        validateElevator(elevator);
+        return people[elevator];
+    }
+
+    // Καταχώριση νέου επιβάτη.
     public static synchronized void newEntrance(int elevator) {
-        
-        if (elevator < 0 || elevator >= 2) {
-            throw new IllegalArgumentException("Invalid elevator index");
+        validateElevator(elevator);
+        if (people[elevator] >= CAPACITY) {
+            throw new IllegalStateException("Elevator is full");
         }
 
-        if (people[elevator] < 12) {
-            people[elevator]++;
+        people[elevator]++;
+        available[elevator] = people[elevator] < CAPACITY;
+    }
+
+    // Καταχώριση εξόδου επιβάτη.
+    public static synchronized void exitElevator(int elevator) {
+        validateElevator(elevator);
+        if (people[elevator] > 0) {
+            people[elevator]--;
         }
 
-        if (people[elevator] < 12){
-            available[elevator] = true;
-        }else{
-            available[elevator] = false;
+        available[elevator] = people[elevator] < CAPACITY;
+    }
+
+    public static synchronized void updatePeople(int elevator, int count) { // ανενεωνει τον αριθμο ατόμων στον ανελκυστήρα μετά από είσοδο/έξοδο
+        validateElevator(elevator);
+        if (count < 0 || count > CAPACITY) {
+        throw new IllegalArgumentException("Invalid passenger count");
         }
-    }
 
-    public static void exitElevator(int elevator) {
-    if (elevator < 0 || elevator >= 2) {
-        throw new IllegalArgumentException("Invalid elevator index");
+        people[elevator] = count;
+        available[elevator] = count < CAPACITY;
     }
-
-    if (people[elevator] > 0) {
-        people[elevator]--;
-    }
-
-    available[elevator] = true;
-    }
-
+    
 }
