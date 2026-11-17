@@ -1,3 +1,5 @@
+package gr.aueb.dmst.mainelevators;
+
 public class ElevatorAvailability {
 
     private static final int ELEVATOR_COUNT = 2;
