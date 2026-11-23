@@ -1,56 +1,103 @@
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Αναπαριστά μια στάση του ανελκυστήρα
+ * και διαχειρίζεται τα αιτήματα επιβίβασης
+ * και αποβίβασης σε έναν συγκεκριμένο όροφο.
+ */
 public class Stop {
 
-    // Ο όροφος στον οποίο βρίσκεται η συγκεκριμένη στάση
+    // Ο όροφος της στάσης.
     private final int floor;
 
-    // Λίστα με τα αιτήματα των επιβατών που θα επιβιβαστούν
+    // Τα αιτήματα επιβίβασης.
     private final List<String> pickUp;
 
-    // Λίστα με τα αιτήματα των επιβατών που θα αποβιβαστούν
+    // Τα αιτήματα αποβίβασης.
     private final List<String> dropOff;
 
-    // Constructor: δημιουργεί μια νέα στάση σε συγκεκριμένο όροφο
+
+    /**
+     * Δημιουργεί μια νέα στάση σε συγκεκριμένο όροφο.
+     */
     public Stop(int floor) {
+
         this.floor = floor;
+
         this.pickUp = new ArrayList<>();
         this.dropOff = new ArrayList<>();
     }
 
-    // Επιστρέφει τον όροφο της στάσης
+
+    // -------------------- GETTERS --------------------
+
+    // Επιστρέφει τον όροφο της στάσης.
     public int getFloor() {
         return floor;
     }
 
-    // Επιστρέφει τη λίστα των επιβατών για επιβίβαση
+    // Επιστρέφει αντίγραφο των αιτημάτων επιβίβασης.
     public List<String> getPickUp() {
         return new ArrayList<>(pickUp);
     }
 
-    // Επιστρέφει τη λίστα των επιβατών για αποβίβαση
+    // Επιστρέφει αντίγραφο των αιτημάτων αποβίβασης.
     public List<String> getDropOff() {
         return new ArrayList<>(dropOff);
     }
 
-    // Προσθέτει ένα αίτημα επιβίβασης στη στάση
+
+    // -------------------- PICK UP --------------------
+
+    // Προσθέτει αίτημα επιβίβασης.
     public void addPickUp(String requestId) {
+
+        validateRequestId(requestId);
+
+        if (pickUp.contains(requestId)) {
+            throw new IllegalArgumentException(
+                    "Pickup request already exists");
+        }
+
         pickUp.add(requestId);
     }
 
-    // Προσθέτει ένα αίτημα αποβίβασης στη στάση
-    public void addDropOff(String requestId) {
-        dropOff.add(requestId);
-    }
-
-    // Αφαιρεί ένα αίτημα επιβίβασης όταν εξυπηρετηθεί
+    // Αφαιρεί αίτημα επιβίβασης.
     public void removePickUp(String requestId) {
         pickUp.remove(requestId);
     }
 
-    // Αφαιρεί ένα αίτημα αποβίβασης όταν εξυπηρετηθεί
+
+    // -------------------- DROP OFF --------------------
+
+    // Προσθέτει αίτημα αποβίβασης.
+    public void addDropOff(String requestId) {
+
+        validateRequestId(requestId);
+
+        if (dropOff.contains(requestId)) {
+            throw new IllegalArgumentException(
+                    "Drop-off request already exists");
+        }
+
+        dropOff.add(requestId);
+    }
+
+    // Αφαιρεί αίτημα αποβίβασης.
     public void removeDropOff(String requestId) {
         dropOff.remove(requestId);
+    }
+
+
+    // -------------------- VALIDATION --------------------
+
+    // Ελέγχει αν το αναγνωριστικό ενός αιτήματος είναι έγκυρο.
+    private void validateRequestId(String requestId) {
+
+        if (requestId == null || requestId.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Invalid request ID");
+        }
     }
 }

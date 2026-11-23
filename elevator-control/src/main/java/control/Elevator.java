@@ -1,59 +1,98 @@
 import java.util.ArrayList;
 import java.util.List;
+
+/**
+ * Αναπαριστά έναν ανελκυστήρα και διαχειρίζεται
+ * τα χαρακτηριστικά, την κατάστασή του, τους επιβάτες
+ * και τις προγραμματισμένες στάσεις του.
+ */
 public class Elevator {
 
+    // Οι πιθανές κατευθύνσεις κίνησης.
     public enum Direction {
-        UP, DOWN, NONE
+        UP, DOWN, IDLE
     }
 
+    // Οι πιθανές καταστάσεις λειτουργίας.
     public enum ElevatorStatus {
-        IDLE, MOVING, DOORS_OPEN 
+        IDLE, MOVING, DOORS_OPEN
     }
 
+    // Οι πιθανές καταστάσεις των θυρών.
     public enum DoorState {
         OPEN, CLOSED
     }
 
+    // Μοναδικός αριθμητικός κωδικός.
     private final int elevatorId;
+
+    // Το γράμμα αναγνώρισης του ανελκυστήρα.
     private final String elevatorName;
+
+    // Ο τρέχων όροφος.
     private int currentFloor;
+
+    // Τα επιτρεπόμενα όρια ορόφων.
     private final int minFloor;
     private final int maxFloor;
 
+    // Η κατεύθυνση και η κατάσταση λειτουργίας.
     private Direction direction;
     private ElevatorStatus status;
+
+    // Η κατάσταση των θυρών.
     private DoorState doors;
 
+    // Η μέγιστη χωρητικότητα.
     private final int capacity;
+
+    // Οι επιβάτες που βρίσκονται μέσα.
     private final List<String> onboard;
+
+    // Οι προγραμματισμένες στάσεις.
     private final List<Stop> stops;
 
-    // Αρχικοποίηση ανελκυστήρα
-    public Elevator(int elevatorId) {
-        this.elevatorId = elevatorId;
 
-        if (elevatorId == 0) {
-            this.elevatorName = "A";
-        } else if (elevatorId == 1) {
-            this.elevatorName = "B";
-        } else {
-            throw new IllegalArgumentException("Invalid elevator ID");
+    /**
+     * Δημιουργεί έναν ανελκυστήρα με συγκεκριμένες παραμέτρους.
+     */
+    public Elevator(String elevatorName, int minFloor,
+                    int maxFloor, int capacity) {
+
+        if (elevatorName == null
+                || (!elevatorName.equals("A")
+                && !elevatorName.equals("B"))) {
+            throw new IllegalArgumentException("Invalid elevator name");
         }
 
-        this.currentFloor = 0;
-        this.minFloor = 0;
-        this.maxFloor = 2;
+        if (minFloor >= maxFloor) {
+            throw new IllegalArgumentException("Invalid floor range");
+        }
 
-        this.direction = Direction.NONE;
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("Invalid capacity");
+        }
+
+        this.elevatorName = elevatorName;
+        this.elevatorId = elevatorName.equals("A") ? 0 : 1;
+
+        this.minFloor = minFloor;
+        this.maxFloor = maxFloor;
+        this.capacity = capacity;
+
+        this.currentFloor = minFloor;
+
+        this.direction = Direction.IDLE;
         this.status = ElevatorStatus.IDLE;
         this.doors = DoorState.CLOSED;
 
-        this.capacity = 12;
         this.onboard = new ArrayList<>();
         this.stops = new ArrayList<>();
     }
 
-    // Getters
+
+    // -------------------- GETTERS --------------------
+
     public int getCurrentFloor() {
         return currentFloor;
     }
@@ -94,37 +133,80 @@ public class Elevator {
         return capacity;
     }
 
+    // Επιστρέφει αντίγραφο της λίστας επιβατών.
     public List<String> getOnboard() {
         return new ArrayList<>(onboard);
     }
 
+    // Επιστρέφει αντίγραφο της λίστας στάσεων.
     public List<Stop> getStops() {
         return new ArrayList<>(stops);
     }
 
+    // Επιστρέφει την τρέχουσα χρονική στιγμή.
     public String getTimestamp() {
         return java.time.Instant.now().toString();
     }
-     
+
+    // Επιστρέφει συνοπτικά την κατάσταση του ανελκυστήρα.
     public String getElevatorState() {
-        return "Elevator: " + elevatorId
+        return "Elevator: " + elevatorName
                 + ", Floor: " + currentFloor
                 + ", Direction: " + direction
-                + ", Status: " + status;
+                + ", Status: " + status
+                + ", Doors: " + doors
+                + ", Load: " + getLoad() + "/" + capacity;
     }
 
-    // Προσθήκη επιβάτη
+
+    // -------------------- PASSENGERS --------------------
+
+    // Προσθέτει έναν επιβάτη.
     public void addPassenger(String requestId) {
+
+        if (requestId == null || requestId.isBlank()) {
+            throw new IllegalArgumentException("Invalid request ID");
+        }
+
+        if (onboard.contains(requestId)) {
+            throw new IllegalArgumentException("Passenger already onboard");
+        }
+
+        if (onboard.size() >= capacity) {
+            throw new IllegalStateException("Elevator capacity exceeded");
+        }
+
         onboard.add(requestId);
     }
 
-    // Αφαίρεση επιβάτη
+    // Αφαιρεί έναν επιβάτη.
     public void removePassenger(String requestId) {
+
+        if (!onboard.contains(requestId)) {
+            throw new IllegalArgumentException("Passenger not onboard");
+        }
+
         onboard.remove(requestId);
     }
 
-    // Προσθήκη στάσης
+
+    // -------------------- STOPS --------------------
+
+    /**
+     * Προσθέτει μια στάση.
+     * Αν υπάρχει ήδη στάση στον ίδιο όροφο,
+     * συνδυάζει τα αιτήματα επιβίβασης και αποβίβασης.
+     */
     public void addStop(Stop newStop) {
+
+        if (newStop == null) {
+            throw new IllegalArgumentException("Stop cannot be null");
+        }
+
+        if (newStop.getFloor() < minFloor
+                || newStop.getFloor() > maxFloor) {
+            throw new IllegalArgumentException("Invalid stop floor");
+        }
 
         Stop existingStop = getStopAtFloor(newStop.getFloor());
 
@@ -141,27 +223,14 @@ public class Elevator {
         } else {
             stops.add(newStop);
         }
-
-        sortStops();
-
-        for (int i = 0; i < stops.size() - 1; i++) {
-            for (int j = i + 1; j < stops.size(); j++) {
-
-                if (stops.get(i).getFloor() > stops.get(j).getFloor()) {
-
-                    Stop temp = stops.get(i);
-                    stops.set(i, stops.get(j));
-                    stops.set(j, temp);
-                }
-            }
-        }
     }
 
-    // Αφαίρεση στάσης
+    // Αφαιρεί μια στάση.
     public void removeStop(Stop stop) {
         stops.remove(stop);
     }
 
+    // Αναζητά στάση σε συγκεκριμένο όροφο.
     public Stop getStopAtFloor(int floor) {
 
         for (Stop stop : stops) {
@@ -173,19 +242,22 @@ public class Elevator {
         return null;
     }
 
-    // Setters
+
+    // -------------------- SETTERS --------------------
+
+    // Αλλάζει τον τρέχοντα όροφο.
     public void setCurrentFloor(int currentFloor) {
-        if (currentFloor < minFloor) {
-            throw new IllegalArgumentException("Invalid floor");
-        }
-        if (currentFloor > maxFloor) {
+
+        if (currentFloor < minFloor || currentFloor > maxFloor) {
             throw new IllegalArgumentException("Invalid floor");
         }
 
         this.currentFloor = currentFloor;
     }
 
+    // Αλλάζει την κατεύθυνση.
     public void setDirection(Direction direction) {
+
         if (direction == null) {
             throw new IllegalArgumentException("Direction cannot be null");
         }
@@ -193,7 +265,9 @@ public class Elevator {
         this.direction = direction;
     }
 
+    // Αλλάζει την κατάσταση λειτουργίας.
     public void setStatus(ElevatorStatus status) {
+
         if (status == null) {
             throw new IllegalArgumentException("Status cannot be null");
         }
@@ -201,22 +275,63 @@ public class Elevator {
         this.status = status;
     }
 
+    // Αλλάζει την κατάσταση των θυρών.
     public void setDoors(DoorState doors) {
+
         if (doors == null) {
             throw new IllegalArgumentException("Door state cannot be null");
         }
+
+        if (doors == DoorState.OPEN
+                && status == ElevatorStatus.MOVING) {
+            throw new IllegalStateException(
+                    "Cannot open doors while moving");
+        }
+
         this.doors = doors;
     }
 
-    public void moveOneFloor() {
-        if (doors == DoorState.OPEN) {
-        return;
-        }
-        if (direction == Direction.UP) {
-            setCurrentFloor(currentFloor + 1);
-        } else if (direction == Direction.DOWN) {
-            setCurrentFloor(currentFloor - 1);
-        }
-    }   
 
+    // -------------------- MOVEMENT --------------------
+
+    /**
+     * Μετακινεί τον ανελκυστήρα κατά έναν όροφο.
+     */
+    public void moveOneFloor() {
+
+        // Δεν επιτρέπεται κίνηση με ανοιχτές πόρτες.
+        if (doors == DoorState.OPEN) {
+            throw new IllegalStateException(
+                    "Cannot move with open doors");
+        }
+
+        // Ο ανελκυστήρας πρέπει να βρίσκεται σε κίνηση.
+        if (status != ElevatorStatus.MOVING) {
+            throw new IllegalStateException(
+                    "Elevator is not moving");
+        }
+
+        if (direction == Direction.UP) {
+
+            if (currentFloor >= maxFloor) {
+                throw new IllegalStateException(
+                        "Maximum floor reached");
+            }
+
+            setCurrentFloor(currentFloor + 1);
+
+        } else if (direction == Direction.DOWN) {
+
+            if (currentFloor <= minFloor) {
+                throw new IllegalStateException(
+                        "Minimum floor reached");
+            }
+
+            setCurrentFloor(currentFloor - 1);
+
+        } else {
+            throw new IllegalStateException(
+                    "Elevator has no movement direction");
+        }
+    }
 }
