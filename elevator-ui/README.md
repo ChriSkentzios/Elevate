@@ -28,6 +28,39 @@ mvn package
 
 This compiles the code and runs the JUnit 5 tests.
 
+The tests use only in-memory streams: no console, network or timing. The
+whole program is tested through `Main.run`, which takes the arguments and
+the input, output and error streams and returns the exit code; `main` only
+passes it the standard streams and ends the process with that code.
+
+## Quality tools
+
+```
+mvn verify
+```
+
+This runs the tests and then the three quality tools:
+
+| Tool       | What it does                              | Report                                   | Fails the build?        |
+|------------|-------------------------------------------|------------------------------------------|-------------------------|
+| JaCoCo     | Measures which code the tests execute     | `target/site/jacoco/index.html`          | No                      |
+| SpotBugs   | Looks for likely bugs in the compiled code | `target/reports/spotbugs.html`, `target/spotbugsXml.xml` | Yes, on any finding |
+| Checkstyle | Compares the code with Google Java Style  | `target/checkstyle-result.xml`           | No (report only)        |
+
+Checkstyle prints only the number of violations. For a readable HTML list
+run `mvn checkstyle:checkstyle` and open `target/reports/checkstyle.html`.
+
+One SpotBugs finding is excluded, in `spotbugs-exclude.xml`:
+`EI_EXPOSE_REP2` on the `output` field of `ConsoleUserInterface`. The class
+keeps the `PrintStream` it is given. That is intended: the caller supplies
+the streams so that the dialogue can be tested with in-memory streams, and a
+stream cannot be defensively copied. The exclusion covers only that class,
+field and bug pattern; any other finding still fails the build.
+
+The JaCoCo agent is attached with paths relative to the project directory
+(see the comment in `pom.xml`), so coverage also works when the project is
+under a folder whose name has non-ASCII characters.
+
 ## Run
 
 ```
