@@ -108,7 +108,7 @@ public final class Main {
         new InputStreamReader(in, StandardCharsets.UTF_8));
     final ConsoleUserInterface ui = new ConsoleUserInterface(
         options.getInstallationFloor(), building, service,
-        reader, out);
+        reader, out, new ThreadSleeper());
 
     try {
       ui.run();

@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
 
@@ -26,15 +28,41 @@ class ConsoleUserInterfaceTest {
   private static final String GOODBYE =
       PROMPT + "Goodbye." + System.lineSeparator();
 
+  private static final String WAIT =
+      "  No elevator is free right now. Please wait...";
+
+  /** The pause the interface must make before each status check. */
+  private static final Duration TWO_SECONDS = Duration.ofSeconds(2);
+
   private final BuildingConfiguration building =
       new BuildingConfiguration(0, 3);
 
+  /** Records the pauses instead of waiting; new for every test. */
+  private final RecordingSleeper sleeper = new RecordingSleeper();
+
   /**
+   * Runs the dialogue with a service that assigns every request at once.
+   *
    * @param floor The installation floor.
    * @param typed The lines the user "types".
    * @return Everything the interface printed.
    */
   private String run(final int floor, final String typed)
+          throws IOException {
+    return run(floor, typed, new MockAssignmentService(2), sleeper);
+  }
+
+  /**
+   * Runs the dialogue with the given service and sleeper.
+   *
+   * @param floor The installation floor.
+   * @param typed The lines the user "types".
+   * @param service The service that assigns elevators.
+   * @param pauser What the interface waits with.
+   * @return Everything the interface printed.
+   */
+  private String run(final int floor, final String typed,
+                     final AssignmentService service, final Sleeper pauser)
           throws IOException {
     final BufferedReader in = new BufferedReader(new InputStreamReader(
         new ByteArrayInputStream(typed.getBytes(StandardCharsets.UTF_8)),
@@ -42,9 +70,117 @@ class ConsoleUserInterfaceTest {
     final ByteArrayOutputStream captured = new ByteArrayOutputStream();
     final PrintStream out =
         new PrintStream(captured, true, StandardCharsets.UTF_8);
-    final AssignmentService service = new MockAssignmentService(2);
-    new ConsoleUserInterface(floor, building, service, in, out).run();
+    new ConsoleUserInterface(floor, building, service, in, out, pauser)
+        .run();
     return captured.toString(StandardCharsets.UTF_8);
+  }
+
+  /**
+   * Runs the dialogue at floor 0 with a service that keeps every request
+   * waiting until the given status check.
+   *
+   * @param typed The lines the user "types".
+   * @param checksUntilAssigned On which status check a request is
+   *     assigned.
+   * @return Everything the interface printed.
+   */
+  private String runWaiting(final String typed,
+                            final int checksUntilAssigned)
+          throws IOException {
+    return run(0, typed,
+        new MockAssignmentService(2, checksUntilAssigned), sleeper);
+  }
+
+  private static String lines(final String... lines) {
+    final StringBuilder text = new StringBuilder();
+    for (final String line : lines) {
+      text.append(line).append(System.lineSeparator());
+    }
+    return text.toString();
+  }
+
+  @Test
+  void requestAssignedAtOnceIsShownWithoutWaiting() throws IOException {
+    final String out = run(0, "2\n1\nquit\n");
+    assertEquals(lines(
+        "Elevator interface - floor 0 (floors 0 to 2).",
+        "Enter your destination floor, or \"quit\" to exit.",
+        PROMPT + "  Take elevator A.",
+        PROMPT + "  Take elevator B.",
+        PROMPT + "Goodbye."), out);
+    assertEquals(Collections.emptyList(), sleeper.pauses());
+  }
+
+  @Test
+  void waitingRequestShowsWaitMessageThenElevator() throws IOException {
+    final String out = runWaiting("2\nquit\n", 3);
+    assertEquals(lines(
+        "Elevator interface - floor 0 (floors 0 to 2).",
+        "Enter your destination floor, or \"quit\" to exit.",
+        PROMPT + WAIT,
+        "  Take elevator A.",
+        PROMPT + "Goodbye."), out);
+  }
+
+  @Test
+  void waitingRequestPausesTwoSecondsBeforeEachStatusCheck()
+      throws IOException {
+    runWaiting("2\nquit\n", 3);
+    assertEquals(Collections.nCopies(3, TWO_SECONDS), sleeper.pauses());
+  }
+
+  @Test
+  void waitingUserIsServedBeforeTheNextLineIsRead() throws IOException {
+    final String out = runWaiting("2\n1\nquit\n", 2);
+    assertEquals(lines(
+        "Elevator interface - floor 0 (floors 0 to 2).",
+        "Enter your destination floor, or \"quit\" to exit.",
+        PROMPT + WAIT,
+        "  Take elevator A.",
+        PROMPT + WAIT,
+        "  Take elevator B.",
+        PROMPT + "Goodbye."), out);
+    assertEquals(4, sleeper.pauses().size());
+  }
+
+  @Test
+  void requestCodeIsNeverShownToTheUser() throws IOException {
+    final String out = runWaiting("2\nquit\n", 3);
+    assertFalse(out.contains("R-"), out);
+  }
+
+  @Test
+  void longWaitGoesOnUntilAnElevatorIsAssigned() throws IOException {
+    // 1000 checks of 2 seconds: over half an hour of waiting.
+    final String out = runWaiting("2\nquit\n", 1000);
+    assertEquals(lines(
+        "Elevator interface - floor 0 (floors 0 to 2).",
+        "Enter your destination floor, or \"quit\" to exit.",
+        PROMPT + WAIT,
+        "  Take elevator A.",
+        PROMPT + "Goodbye."), out);
+    assertEquals(1000, sleeper.pauses().size());
+  }
+
+  @Test
+  void interruptedWaitEndsDialogueAndKeepsThreadInterrupted()
+      throws IOException {
+    final Sleeper interrupted = duration -> {
+      throw new InterruptedException();
+    };
+    try {
+      final String out = run(0, "2\n1\nquit\n",
+          new MockAssignmentService(2, 3), interrupted);
+      assertTrue(Thread.currentThread().isInterrupted());
+      assertEquals(lines(
+          "Elevator interface - floor 0 (floors 0 to 2).",
+          "Enter your destination floor, or \"quit\" to exit.",
+          PROMPT + WAIT,
+          "Goodbye."), out);
+    } finally {
+      // Clear the flag so that later tests start on a clean thread.
+      Thread.interrupted();
+    }
   }
 
   @Test
