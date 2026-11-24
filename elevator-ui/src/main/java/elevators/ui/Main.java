@@ -143,6 +143,9 @@ public final class Main {
     }
 
     /**
+     * Reads the command-line arguments, using defaults for those not
+     * given.
+     *
      * @param args The raw arguments.
      * @return The parsed options.
      */
@@ -228,6 +231,8 @@ public final class Main {
     }
 
     /**
+     * Returns the usage line shown after an argument error.
+     *
      * @return A one-line usage hint.
      */
     static String usage() {
