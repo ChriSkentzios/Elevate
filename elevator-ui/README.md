@@ -116,12 +116,13 @@ Goodbye.
 | `AssignmentService`     | Interface: `requestElevator(request) -> result`, `checkStatus(code) -> result` |
 | `AssignmentResult`      | Request code, status and, once assigned, elevator letter |
 | `AssignmentStatus`      | `ASSIGNED` or `WAITING`                                  |
-| `MockAssignmentService` | Simulated assignment (round-robin A, B, …), codes R-000001, R-000002, …; can be set to keep requests waiting for a fixed number of status checks |
+| `MockAssignmentService` | Simulated assignment (round-robin A, B, …), codes R-000001, R-000002, …; can be set to keep requests waiting for a fixed number of status checks, or to fail one request or status check |
 | `Sleeper`               | Interface: pause for a given time (lets the tests skip the waiting) |
 | `ThreadSleeper`         | The real `Sleeper`, with `Thread.sleep`                  |
 | `AssignmentRequest`     | Validated origin + destination floors                    |
 | `BuildingConfiguration` | Floor bounds; validates floors                           |
 | `ElevatorRequestException` | A request could not be served (shown to the user)     |
+| `ServiceUnavailableException` | The service could not be reached or did not answer; carries the cause (not shown to the user) |
 
 ### Waiting for an elevator
 
@@ -143,6 +144,22 @@ The simulated service used by the program assigns every request at once,
 so the program never waits. The waiting is switched on only in the tests,
 with `new MockAssignmentService(elevators, statusChecksUntilAssigned)`.
 
+### When the service does not answer
+
+A service that cannot reach the central system throws a
+`ServiceUnavailableException`, with the underlying failure as its cause.
+The console then shows "The elevator system is not responding. Please try
+again." and goes on with the dialogue, whether the failure came with the
+request or with a status check while the user was waiting. The exit code
+does not change. The technical message and cause are not shown to the
+user.
+
+Refusals the user can act on (e.g. a floor out of range) stay plain
+`ElevatorRequestException`s, and their message is shown as it is.
+
+The simulated service used by the program never fails. In the tests it is
+set up to fail one call with `failOnRequest(n)` or `failOnStatusCheck(n)`.
+
 ### Next step (when the REST contract is agreed)
 
 Add `RestAssignmentService implements AssignmentService` that submits the
@@ -159,4 +176,6 @@ Nothing else changes.
 - Non-numeric input -> hint, loop continues
 - Floor out of range -> range message, loop continues
 - Origin == destination -> "already on floor N" message
+- Service does not answer, on request or while waiting -> "not
+  responding, please try again" message, loop continues
 - Bad argument, or a value outside its limits -> error + usage, exit code 2

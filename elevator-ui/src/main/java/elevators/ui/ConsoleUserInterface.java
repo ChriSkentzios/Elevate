@@ -16,6 +16,9 @@ import java.time.Duration;
  * decides whether a request is ever cancelled. No new input is read
  * meanwhile, because the same user is still at the screen.
  *
+ * <p>If the service does not answer, while requesting or while waiting,
+ * the user is told to try again and the dialogue goes on.
+ *
  * <p>The streams and the {@link Sleeper} are passed in rather than taken
  * from {@code System} and {@link Thread}, so the dialogue can be driven by
  * in-memory streams and without real waiting in the unit tests.
@@ -27,6 +30,9 @@ public final class ConsoleUserInterface {
 
   private static final String WAIT_MESSAGE =
       "  No elevator is free right now. Please wait...";
+
+  private static final String NOT_RESPONDING_MESSAGE =
+      "  The elevator system is not responding. Please try again.";
 
   private final int installationFloor;
 
@@ -118,6 +124,10 @@ public final class ConsoleUserInterface {
         return true;
       }
       return waitForAssignment(result.getRequestId());
+    } catch (final ServiceUnavailableException e) {
+      // The technical details in e are not for the user at the screen.
+      output.println(NOT_RESPONDING_MESSAGE);
+      return true;
     } catch (final ElevatorRequestException e) {
       output.println("  " + e.getMessage());
       return true;
@@ -131,7 +141,9 @@ public final class ConsoleUserInterface {
    * @param requestId The code of the waiting request.
    * @return False if the thread was interrupted while waiting, true
    *     after the elevator has been shown.
-   * @throws ElevatorRequestException If a status check fails.
+   * @throws ServiceUnavailableException If the service does not answer a
+   *     status check.
+   * @throws ElevatorRequestException If a status check is refused.
    */
   private boolean waitForAssignment(final String requestId)
           throws ElevatorRequestException {

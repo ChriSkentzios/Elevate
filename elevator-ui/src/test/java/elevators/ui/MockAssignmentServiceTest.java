@@ -2,9 +2,11 @@ package elevators.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -112,6 +114,63 @@ class MockAssignmentServiceTest {
         service.requestElevator(request(0, 1)).getRequestId();
     assertEquals("A", elevatorOf(service.checkStatus(second)));
     assertEquals("B", elevatorOf(service.checkStatus(first)));
+  }
+
+  @Test
+  void requestSetUpToFailThrowsServiceFailureWithCause()
+          throws ElevatorRequestException {
+    final MockAssignmentService service =
+        new MockAssignmentService(2).failOnRequest(2);
+    assertTrue(service.requestElevator(request(0, 2)).isAssigned());
+    final ServiceUnavailableException thrown = assertThrows(
+        ServiceUnavailableException.class,
+        () -> service.requestElevator(request(0, 1)));
+    assertInstanceOf(IOException.class, thrown.getCause());
+  }
+
+  @Test
+  void requestsAfterTheFailedOneAreServedAndNumberedOn()
+          throws ElevatorRequestException {
+    final MockAssignmentService service =
+        new MockAssignmentService(2).failOnRequest(1);
+    assertThrows(ServiceUnavailableException.class,
+        () -> service.requestElevator(request(0, 2)));
+    final AssignmentResult next = service.requestElevator(request(0, 2));
+    assertEquals("R-000001", next.getRequestId());
+    assertEquals("A", elevatorOf(next));
+  }
+
+  @Test
+  void statusCheckSetUpToFailThrowsServiceFailureWithCause()
+          throws ElevatorRequestException {
+    final MockAssignmentService service =
+        new MockAssignmentService(2, 3).failOnStatusCheck(2);
+    final String id = service.requestElevator(request(0, 2)).getRequestId();
+    assertFalse(service.checkStatus(id).isAssigned());
+    final ServiceUnavailableException thrown = assertThrows(
+        ServiceUnavailableException.class, () -> service.checkStatus(id));
+    assertInstanceOf(IOException.class, thrown.getCause());
+  }
+
+  @Test
+  void failedStatusCheckDoesNotCountTowardsAssignment()
+          throws ElevatorRequestException {
+    final MockAssignmentService service =
+        new MockAssignmentService(2, 2).failOnStatusCheck(1);
+    final String id = service.requestElevator(request(0, 2)).getRequestId();
+    assertThrows(ServiceUnavailableException.class,
+        () -> service.checkStatus(id));
+    assertFalse(service.checkStatus(id).isAssigned());
+    assertEquals("A", elevatorOf(service.checkStatus(id)));
+  }
+
+  @Test
+  void failingCallNumbersStartFromOne() {
+    final MockAssignmentService service = new MockAssignmentService(2);
+    assertThrows(IllegalArgumentException.class,
+        () -> service.failOnRequest(0));
+    assertThrows(IllegalArgumentException.class,
+        () -> service.failOnStatusCheck(0));
   }
 
   @Test

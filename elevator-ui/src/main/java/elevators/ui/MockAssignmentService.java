@@ -1,5 +1,6 @@
 package elevators.ui;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -15,6 +16,11 @@ import java.util.Map;
  * status check; the elevator letter is taken from the rotation at that
  * moment. Nothing is random, so the tests can predict every answer.
  *
+ * <p>It can also be set up to fail one call, with
+ * {@link #failOnRequest} or {@link #failOnStatusCheck}, as a REST client
+ * would when the central system is down. A failed call changes nothing:
+ * it uses no request code and does not count as a status check.
+ *
  * <p>Not thread-safe: one console uses one instance.
  */
 public final class MockAssignmentService implements AssignmentService {
@@ -22,6 +28,9 @@ public final class MockAssignmentService implements AssignmentService {
   private static final char FIRST_ELEVATOR_LETTER = 'A';
 
   private static final String REQUEST_ID_FORMAT = "R-%06d";
+
+  /** Marks a failure as not set up. */
+  private static final int NEVER = 0;
 
   private final int elevatorCount;
 
@@ -31,6 +40,16 @@ public final class MockAssignmentService implements AssignmentService {
   private int nextElevatorIndex;
 
   private int nextRequestNumber;
+
+  /** Which call of requestElevator fails, counting from 1; or NEVER. */
+  private int failingRequestCall = NEVER;
+
+  /** Which call of checkStatus fails, counting from 1; or NEVER. */
+  private int failingStatusCheckCall = NEVER;
+
+  private int requestCalls;
+
+  private int statusCheckCalls;
 
   /** Status checks still needed, per waiting request code. */
   private final Map<String, Integer> remainingChecks = new HashMap<>();
@@ -76,11 +95,50 @@ public final class MockAssignmentService implements AssignmentService {
     this.nextRequestNumber = 1;
   }
 
+  /**
+   * Makes one call of {@link #requestElevator} fail as if the central
+   * system did not answer.
+   *
+   * @param call Which call fails, counting from 1.
+   * @return This service, so the setting can follow the constructor.
+   * @throws IllegalArgumentException If call is less than 1.
+   */
+  public MockAssignmentService failOnRequest(final int call) {
+    failingRequestCall = requirePositive(call);
+    return this;
+  }
+
+  /**
+   * Makes one call of {@link #checkStatus} fail as if the central system
+   * did not answer. Calls are counted over all requests.
+   *
+   * @param call Which call fails, counting from 1.
+   * @return This service, so the setting can follow the constructor.
+   * @throws IllegalArgumentException If call is less than 1.
+   */
+  public MockAssignmentService failOnStatusCheck(final int call) {
+    failingStatusCheckCall = requirePositive(call);
+    return this;
+  }
+
+  /**
+   * Submits a request, or fails if this is the call set up to fail.
+   *
+   * @param request The validated origin and destination.
+   * @return The request's code and either its elevator or the waiting
+   *     status.
+   * @throws ServiceUnavailableException If this call is set up to fail.
+   * @throws ElevatorRequestException If no request is given.
+   */
   @Override
   public AssignmentResult requestElevator(final AssignmentRequest request)
           throws ElevatorRequestException {
     if (request == null) {
       throw new ElevatorRequestException("No request was provided.");
+    }
+    requestCalls++;
+    if (requestCalls == failingRequestCall) {
+      throw simulatedFailure();
     }
     // Locale.ROOT: always ASCII digits, whatever the machine's language.
     final String requestId =
@@ -93,9 +151,23 @@ public final class MockAssignmentService implements AssignmentService {
     return AssignmentResult.waiting(requestId);
   }
 
+  /**
+   * Reports a request's status, or fails if this is the call set up to
+   * fail.
+   *
+   * @param requestId The code returned by {@link #requestElevator}.
+   * @return The request's current status and, once assigned, its
+   *     elevator.
+   * @throws ServiceUnavailableException If this call is set up to fail.
+   * @throws ElevatorRequestException If the code is unknown.
+   */
   @Override
   public AssignmentResult checkStatus(final String requestId)
           throws ElevatorRequestException {
+    statusCheckCalls++;
+    if (statusCheckCalls == failingStatusCheckCall) {
+      throw simulatedFailure();
+    }
     final String elevator = assignedElevators.get(requestId);
     if (elevator != null) {
       return AssignmentResult.assigned(requestId, elevator);
@@ -119,5 +191,24 @@ public final class MockAssignmentService implements AssignmentService {
     nextElevatorIndex = (nextElevatorIndex + 1) % elevatorCount;
     assignedElevators.put(requestId, letter);
     return AssignmentResult.assigned(requestId, letter);
+  }
+
+  /**
+   * Builds the exception a REST client would throw when the central
+   * system cannot be reached: the service failure, with the I/O failure
+   * as its cause.
+   */
+  private static ServiceUnavailableException simulatedFailure() {
+    return new ServiceUnavailableException(
+        "The central system did not answer (simulated).",
+        new IOException("Connection refused (simulated)."));
+  }
+
+  private static int requirePositive(final int call) {
+    if (call < 1) {
+      throw new IllegalArgumentException(
+          "Calls are counted from 1, was " + call + ".");
+    }
+    return call;
   }
 }

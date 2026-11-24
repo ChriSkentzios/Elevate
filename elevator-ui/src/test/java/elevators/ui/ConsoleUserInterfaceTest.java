@@ -31,6 +31,9 @@ class ConsoleUserInterfaceTest {
   private static final String WAIT =
       "  No elevator is free right now. Please wait...";
 
+  private static final String NOT_RESPONDING =
+      "  The elevator system is not responding. Please try again.";
+
   /** The pause the interface must make before each status check. */
   private static final Duration TWO_SECONDS = Duration.ofSeconds(2);
 
@@ -160,6 +163,36 @@ class ConsoleUserInterfaceTest {
         "  Take elevator A.",
         PROMPT + "Goodbye."), out);
     assertEquals(1000, sleeper.pauses().size());
+  }
+
+  @Test
+  void serviceFailureOnRequestShowsNotRespondingAndDialogueGoesOn()
+      throws IOException {
+    final String out = run(0, "2\n1\nquit\n",
+        new MockAssignmentService(2).failOnRequest(1), sleeper);
+    assertEquals(lines(
+        "Elevator interface - floor 0 (floors 0 to 2).",
+        "Enter your destination floor, or \"quit\" to exit.",
+        PROMPT + NOT_RESPONDING,
+        PROMPT + "  Take elevator A.",
+        PROMPT + "Goodbye."), out);
+  }
+
+  @Test
+  void serviceFailureWhileWaitingShowsNotRespondingAndDialogueGoesOn()
+      throws IOException {
+    final String out = run(0, "2\n1\nquit\n",
+        new MockAssignmentService(2, 3).failOnStatusCheck(2), sleeper);
+    assertEquals(lines(
+        "Elevator interface - floor 0 (floors 0 to 2).",
+        "Enter your destination floor, or \"quit\" to exit.",
+        PROMPT + WAIT,
+        NOT_RESPONDING,
+        PROMPT + WAIT,
+        "  Take elevator A.",
+        PROMPT + "Goodbye."), out);
+    // Two pauses before the failed check, three for the next user.
+    assertEquals(5, sleeper.pauses().size());
   }
 
   @Test
