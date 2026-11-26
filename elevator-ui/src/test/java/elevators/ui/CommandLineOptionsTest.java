@@ -1,6 +1,7 @@
 package elevators.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -114,6 +115,25 @@ class CommandLineOptionsTest {
         IllegalArgumentException.class, () -> parse("--port", "http"));
     assertEquals("--port expects a whole number, got \"http\".",
         e.getMessage());
+  }
+
+  @Test
+  void restServiceIsUsedUnlessMockIsGiven() {
+    assertFalse(parse().isMock());
+  }
+
+  @Test
+  void mockArgumentSelectsTheSimulatedServiceAndTakesNoValue() {
+    final Main.CommandLineOptions options =
+        parse("--mock", "--floors", "5");
+    assertTrue(options.isMock());
+    assertEquals(5, options.getFloorCount());
+  }
+
+  @Test
+  void usageListsTheMockArgument() {
+    final String usage = Main.CommandLineOptions.usage();
+    assertTrue(usage.endsWith(" [--mock]"), usage);
   }
 
   @Test

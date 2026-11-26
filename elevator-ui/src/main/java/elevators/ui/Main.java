@@ -6,14 +6,20 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Supplier;
 
 /**
  * Command-line entry point.
  *
  * <pre>
  *   Usage: elevator-ui [--floor N] [--host H] [--port P]
- *                      [--floors C] [--elevators K]
+ *                      [--floors C] [--elevators K] [--mock]
  * </pre>
+ *
+ * <p>Assignments come from the central control system at --host and
+ * --port, over REST. With --mock they come from the simulated service
+ * instead, so the interface can be tried while the central system is not
+ * running.
  */
 public final class Main {
 
@@ -79,6 +85,27 @@ public final class Main {
    */
   static int run(final String[] args, final InputStream in,
                  final PrintStream out, final PrintStream err) {
+    return run(args, in, out, err, JdkHttpTransport::new);
+  }
+
+  /**
+   * Runs the interface as {@link #run(String[], InputStream, PrintStream,
+   * PrintStream)} does, but takes the HTTP transport of the REST service
+   * from the given supplier, so that the unit tests can run the program
+   * without --mock and still without a network.
+   *
+   * @param args Command-line arguments.
+   * @param in Where user input is read from.
+   * @param out Where prompts and results are written.
+   * @param err Where error messages are written.
+   * @param transports Gives the transport; asked only without --mock, so
+   *     with --mock no HTTP client is created at all.
+   * @return The exit code: 0 after a normal run, 2 for a bad argument,
+   *     1 if reading the input failed.
+   */
+  static int run(final String[] args, final InputStream in,
+                 final PrintStream out, final PrintStream err,
+                 final Supplier<HttpTransport> transports) {
     final CommandLineOptions options;
     try {
       options = CommandLineOptions.parse(args);
@@ -99,10 +126,15 @@ public final class Main {
       return EXIT_BAD_ARGUMENT;
     }
 
-    // TODO(team): swap in a RestAssignmentService built from
-    // options.getHost()/getPort() once the REST contract is agreed.
-    final AssignmentService service =
-        new MockAssignmentService(options.getElevatorCount());
+    final AssignmentService service;
+    try {
+      service = createService(options, transports);
+    } catch (final IllegalArgumentException e) {
+      // A host the REST service cannot use, e.g. "a/b".
+      err.println("Error: " + e.getMessage());
+      err.println(CommandLineOptions.usage());
+      return EXIT_BAD_ARGUMENT;
+    }
 
     final BufferedReader reader = new BufferedReader(
         new InputStreamReader(in, StandardCharsets.UTF_8));
@@ -119,6 +151,26 @@ public final class Main {
     return EXIT_OK;
   }
 
+  /**
+   * Builds the service the console gets its assignments from.
+   *
+   * @param options The parsed arguments.
+   * @param transports Gives the HTTP transport of the REST service.
+   * @return The simulated service with --mock, the REST service otherwise.
+   * @throws IllegalArgumentException If the host cannot be used.
+   */
+  private static AssignmentService createService(
+      final CommandLineOptions options,
+      final Supplier<HttpTransport> transports) {
+    if (options.isMock()) {
+      // Only the simulated service uses the elevator count; the central
+      // system knows its own elevators.
+      return new MockAssignmentService(options.getElevatorCount());
+    }
+    return new RestAssignmentService(
+        options.getHost(), options.getPort(), transports.get());
+  }
+
   /** The settings the interface was started with. */
   static final class CommandLineOptions {
 
@@ -132,14 +184,19 @@ public final class Main {
 
     private final int elevatorCount;
 
+    /** True if the simulated service is used instead of the REST one. */
+    private final boolean mock;
+
     private CommandLineOptions(final int floor, final String hostName,
                                final int portNumber, final int floors,
-                               final int elevators) {
+                               final int elevators,
+                               final boolean useMock) {
       this.installationFloor = floor;
       this.host = hostName;
       this.port = portNumber;
       this.floorCount = floors;
       this.elevatorCount = elevators;
+      this.mock = useMock;
     }
 
     /**
@@ -155,6 +212,7 @@ public final class Main {
       int portNumber = DEFAULT_PORT;
       int floors = DEFAULT_FLOOR_COUNT;
       int elevators = DEFAULT_ELEVATOR_COUNT;
+      boolean useMock = false;
 
       for (int i = 0; i < args.length; i++) {
         final String arg = args[i];
@@ -178,6 +236,9 @@ public final class Main {
             elevators = rangedValue(arg, nextValue(args, ++i),
                 MIN_ELEVATOR_COUNT, MAX_ELEVATOR_COUNT);
             break;
+          case "--mock":
+            useMock = true;
+            break;
           default:
             throw new IllegalArgumentException(
                 "Unknown argument: " + arg);
@@ -186,8 +247,8 @@ public final class Main {
 
       final int resolvedFloor =
           (floor == null) ? DEFAULT_INSTALLATION_FLOOR : floor;
-      return new CommandLineOptions(
-          resolvedFloor, hostName, portNumber, floors, elevators);
+      return new CommandLineOptions(resolvedFloor, hostName, portNumber,
+          floors, elevators, useMock);
     }
 
     private static String nextValue(final String[] args,
@@ -237,7 +298,7 @@ public final class Main {
      */
     static String usage() {
       return "Usage: elevator-ui [--floor N] [--host H] [--port P] "
-          + "[--floors C] [--elevators K]";
+          + "[--floors C] [--elevators K] [--mock]";
     }
 
     int getInstallationFloor() {
@@ -258,6 +319,10 @@ public final class Main {
 
     int getElevatorCount() {
       return elevatorCount;
+    }
+
+    boolean isMock() {
+      return mock;
     }
   }
 }
