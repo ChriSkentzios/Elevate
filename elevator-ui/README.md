@@ -9,11 +9,15 @@ the interface shows the identifier letter of the elevator assigned to them
 
 ## Status
 
-Start-up skeleton. The REST contract between this interface and the central
-control system is **still being agreed**, so assignments currently come from
-a simulated service (`MockAssignmentService`). The console talks only to the
-`AssignmentService` interface, so a `RestAssignmentService` can be dropped in
-later with no change to the interface code.
+Assignments come from the central control system over REST
+(`RestAssignmentService`). The REST contract (see [below](#rest-contract))
+is a **proposal not yet confirmed** by the central system, and the client
+has **not yet been tried against the central system's real server**, which
+is still unfinished. Until it runs, start the interface with `--mock` to
+use the simulated service (`MockAssignmentService`).
+
+The console talks only to the `AssignmentService` interface and knows
+nothing about HTTP: only `Main` chooses which service it gets.
 
 ## Requirements
 
@@ -32,6 +36,14 @@ The tests use only in-memory streams: no console, network or timing. The
 whole program is tested through `Main.run`, which takes the arguments and
 the input, output and error streams and returns the exit code; `main` only
 passes it the standard streams and ends the process with that code.
+
+The REST client makes its HTTP calls through the `HttpTransport`
+interface. The program gives it a `JdkHttpTransport` (the JDK's
+`HttpClient`); the tests give it a `FakeHttpTransport` that returns
+prepared answers (assigned, waiting, 400, 404, 500, timeout, broken JSON,
+...) and records each call, and fails the test on any call it was not
+prepared for. `Main.run` has a second form that takes the transport, so
+the program is also tested without `--mock` and without a network.
 
 The console waits through a `Sleeper` it is given, like the streams. The
 program gives it a `ThreadSleeper` (`Thread.sleep`); the tests give it a
@@ -66,16 +78,36 @@ The JaCoCo agent is attached with paths relative to the project directory
 (see the comment in `pom.xml`), so coverage also works when the project is
 under a folder whose name has non-ASCII characters.
 
+Not covered by the unit tests, on purpose: `JdkHttpTransport`, the thin
+class that makes the real HTTP calls (a unit test of it would need a
+network or a server), the one line of `Main.run` that hands it to the
+program, and `Main.main`, which ends the process.
+
 ## Run
 
+Against the central control system (it must be running, by default on
+`localhost:8080`):
+
 ```
-mvn exec:java -Dexec.args="--floor 0 --floors 3 --elevators 2"
+mvn exec:java -Dexec.args="--floor 0 --floors 3 --host localhost --port 8080"
 ```
 
 or, after `mvn package`:
 
 ```
-java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --elevators 2
+java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --host localhost --port 8080
+```
+
+If the central system is not running or does not answer, every request
+shows "The elevator system is not responding. Please try again." and the
+dialogue goes on. The console never hangs: the connection must be made
+within 2 seconds and the answer must arrive within 5 seconds
+(`JdkHttpTransport.CONNECT_TIMEOUT` and `RESPONSE_TIMEOUT`).
+
+Without the central system, with the simulated service:
+
+```
+java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --elevators 2 --mock
 ```
 
 ### Arguments
@@ -84,11 +116,66 @@ java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --elevators 2
 |----------------|-------------------------------------------|-------------|
 | `--floor N`    | Installation floor                        | 0           |
 | `--floors C`   | Number of floor levels, ground 0 included (3–200) | 3 (floors 0–2) |
-| `--elevators K`| Number of elevators (2–20)                | 2           |
-| `--host H`     | Central-system host (reserved for REST)   | localhost   |
-| `--port P`     | Central-system port, 1–65535 (reserved for REST) | 8080 |
+| `--host H`     | Central-system host name or IP address    | localhost   |
+| `--port P`     | Central-system port, 1–65535              | 8080        |
+| `--mock`       | Use the simulated service instead of the central system; `--host` and `--port` are then not used | off |
+| `--elevators K`| Number of elevators (2–20); used only with `--mock`, since the central system knows its own elevators | 2 |
 
 Floors are numbered from `0` (ground floor) upward.
+
+A host that is not a host name or IP address (e.g. `a/b`, which would
+change the address) is an argument error: error message, usage, exit
+code 2.
+
+## REST contract
+
+Proposal, **not yet confirmed by the central system**. Every value below
+is a constant at the top of `RestAssignmentService`, so a change is made
+in that one place.
+
+All paths start with `/api`. Bodies are JSON in UTF-8. Default port 8080.
+
+**Request an elevator** — `POST /api/requests`
+
+```
+request:  {"from": 0, "to": 2}
+200:      {"requestId": "R-000001", "status": "ASSIGNED", "elevator": "A"}
+     or   {"requestId": "R-000002", "status": "WAITING",  "elevator": null}
+400:      {"error": "<reason>"}          (e.g. a floor that does not exist)
+```
+
+**Status of a request** — `GET /api/requests/{id}`
+
+```
+200:      same body as above
+404:      unknown request id
+```
+
+How the client treats each answer:
+
+| Answer | Result in the console |
+|--------|-----------------------|
+| 200, `ASSIGNED` with an elevator letter | "Take elevator X." |
+| 200, `WAITING` (`elevator` null or absent) | wait message, status checked every 2 s |
+| 400 on a request, with `error` | the central system's `error` text, as it is |
+| 400 on a request, without a readable `error` | "The elevator system refused this request." |
+| 404 on a status check | "The elevator system does not know this request." |
+| no connection, time limit, any other status (404 on a request, 5xx, ...), or a body that cannot be read | "The elevator system is not responding. Please try again." |
+
+"Cannot be read" covers broken JSON, a missing or non-string `requestId`
+or `status`, an unknown status, `ASSIGNED` without an elevator, and a
+status answer about another request id. A 400 is always a refusal, even
+without a readable reason, because trying again would not help. Fields the
+client does not know are ignored. The request id is percent-encoded in the
+path. The JSON is read by a small parser of our own (`FlatJsonParser`),
+which accepts a flat object only, so the program needs no library.
+
+Note: the draft server in `CentralCostRestServer.java` (central system,
+work in progress) does not follow this proposal yet: its POST answers
+`{"assignedElevator": "A"}` and its status answer has a numeric
+`requestId` and the status `PENDING`. Against it, every request would
+show "not responding". One of the two must change once the contract is
+agreed.
 
 ## Example session
 
@@ -111,11 +198,15 @@ Goodbye.
 
 | Class / type            | Responsibility                                           |
 |-------------------------|----------------------------------------------------------|
-| `Main`                  | Parse command-line arguments, wire objects, run the loop |
+| `Main`                  | Parse command-line arguments, choose the service (REST, or simulated with `--mock`), wire objects, run the loop |
 | `ConsoleUserInterface`  | The text dialogue: prompt, parse, request, show result   |
 | `AssignmentService`     | Interface: `requestElevator(request) -> result`, `checkStatus(code) -> result` |
 | `AssignmentResult`      | Request code, status and, once assigned, elevator letter |
 | `AssignmentStatus`      | `ASSIGNED` or `WAITING`                                  |
+| `RestAssignmentService` | The real service: asks the central system over REST; holds the whole REST contract and maps its answers and failures to results and exceptions |
+| `HttpTransport`         | Interface: send one GET or POST, return status code and body (lets the tests skip the network) |
+| `JdkHttpTransport`      | The real `HttpTransport`, with the JDK's `HttpClient` and time limits |
+| `FlatJsonParser`        | Reads a flat JSON object (strings, numbers, booleans, null) |
 | `MockAssignmentService` | Simulated assignment (round-robin A, B, …), codes R-000001, R-000002, …; can be set to keep requests waiting for a fixed number of status checks, or to fail one request or status check |
 | `Sleeper`               | Interface: pause for a given time (lets the tests skip the waiting) |
 | `ThreadSleeper`         | The real `Sleeper`, with `Thread.sleep`                  |
@@ -140,8 +231,8 @@ an elevator could later be assigned to a user who has gone. Whether and
 when a request is cancelled is for the central system to decide, as part
 of the REST contract.
 
-The simulated service used by the program assigns every request at once,
-so the program never waits. The waiting is switched on only in the tests,
+The simulated service used with `--mock` assigns every request at once,
+so the program never waits there. The waiting is switched on only in the tests,
 with `new MockAssignmentService(elevators, statusChecksUntilAssigned)`.
 
 ### When the service does not answer
@@ -157,16 +248,18 @@ user.
 Refusals the user can act on (e.g. a floor out of range) stay plain
 `ElevatorRequestException`s, and their message is shown as it is.
 
-The simulated service used by the program never fails. In the tests it is
+The simulated service used with `--mock` never fails. In the tests it is
 set up to fail one call with `failOnRequest(n)` or `failOnStatusCheck(n)`.
 
-### Next step (when the REST contract is agreed)
+`RestAssignmentService` throws `ServiceUnavailableException` for every
+failure of the central system (see the table in
+[REST contract](#rest-contract)), so the console treats them all the same
+way. Only a 400 (with the central system's reason, or a general one) and
+a 404 on a status check are refusals that the user is shown.
 
-Add `RestAssignmentService implements AssignmentService` that submits the
-request over HTTP to the central control system and returns its result,
-and asks the status of a waiting request by its code. Replace the one line
-in `Main` that constructs `MockAssignmentService` (marked with a `TODO`).
-Nothing else changes.
+If the thread is interrupted during an HTTP call, the call ends as "not
+responding" and the thread stays interrupted: `AssignmentService` cannot
+throw `InterruptedException`, and the console code was not to change.
 
 ## Handled cases
 
@@ -177,5 +270,10 @@ Nothing else changes.
 - Floor out of range -> range message, loop continues
 - Origin == destination -> "already on floor N" message
 - Service does not answer, on request or while waiting -> "not
-  responding, please try again" message, loop continues
-- Bad argument, or a value outside its limits -> error + usage, exit code 2
+  responding, please try again" message, loop continues (without
+  `--mock`: no connection within 2 s, no answer within 5 s, an error
+  status or an answer that cannot be read)
+- Central system refuses the request (400) -> its reason (or "refused
+  this request" if it gives none), loop continues
+- Bad argument, a value outside its limits, or a host that is not a host
+  name or IP address -> error + usage, exit code 2

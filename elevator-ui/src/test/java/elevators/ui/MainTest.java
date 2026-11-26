@@ -9,18 +9,28 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
  * Runs the whole program through {@link Main#run} with in-memory streams
  * and checks the exit code and what was printed.
+ *
+ * <p>No test uses the network. With --mock the program uses the
+ * simulated service; without it, the REST service talks to the
+ * {@link FakeHttpTransport} of the test, which fails the test on any call
+ * it was not prepared for.
  */
 class MainTest {
 
   private static final String USAGE =
       "Usage: elevator-ui [--floor N] [--host H] [--port P] "
-      + "[--floors C] [--elevators K]";
+      + "[--floors C] [--elevators K] [--mock]";
+
+  /** The central system of each test; new for every test. */
+  private final FakeHttpTransport central = new FakeHttpTransport();
 
   private final ByteArrayOutputStream capturedOut =
       new ByteArrayOutputStream();
@@ -43,7 +53,8 @@ class MainTest {
   private int run(final InputStream in, final String... args) {
     return Main.run(args, in,
         new PrintStream(capturedOut, true, StandardCharsets.UTF_8),
-        new PrintStream(capturedErr, true, StandardCharsets.UTF_8));
+        new PrintStream(capturedErr, true, StandardCharsets.UTF_8),
+        () -> central);
   }
 
   private String out() {
@@ -127,7 +138,7 @@ class MainTest {
 
   @Test
   void normalRunShowsDialogueAndReturnsZero() {
-    final int exitCode = run("2\nquit\n");
+    final int exitCode = run("2\nquit\n", "--mock");
     assertEquals(0, exitCode);
     assertEquals(lines(
         "Elevator interface - floor 0 (floors 0 to 2).",
@@ -148,7 +159,7 @@ class MainTest {
 
   @Test
   void topFloorOfBuildingIsAcceptedAsInstallationFloor() {
-    final int exitCode = run("0\nquit\n", "--floor", "2");
+    final int exitCode = run("0\nquit\n", "--floor", "2", "--mock");
     assertEquals(0, exitCode);
     assertTrue(out().contains("Take elevator A."), out());
     assertEquals("", err());
@@ -156,7 +167,8 @@ class MainTest {
 
   @Test
   void elevatorsArgumentSetsHowManyElevatorsAreAssigned() {
-    final int exitCode = run("1\n2\n1\n2\nquit\n", "--elevators", "3");
+    final int exitCode =
+        run("1\n2\n1\n2\nquit\n", "--elevators", "3", "--mock");
     assertEquals(0, exitCode);
     final String out = out();
     final int first = out.indexOf("Take elevator A.");
@@ -169,8 +181,52 @@ class MainTest {
 
   @Test
   void hostAndPortArgumentsAreAcceptedWithoutChangingTheDialogue() {
-    final int exitCode =
-        run("2\nquit\n", "--host", "central.example", "--port", "9090");
+    final int exitCode = run("2\nquit\n",
+        "--host", "central.example", "--port", "9090", "--mock");
+    assertEquals(0, exitCode);
+    assertTrue(out().contains("Take elevator A."), out());
+    assertEquals("", err());
+  }
+
+  @Test
+  void withoutMockRequestsGoToTheCentralSystemAtHostAndPort() {
+    central.answer(200, "{\"requestId\": \"R-000001\", "
+        + "\"status\": \"ASSIGNED\", \"elevator\": \"B\"}");
+    final int exitCode = run("2\nquit\n",
+        "--host", "central.example", "--port", "9090");
+    assertEquals(0, exitCode);
+    assertTrue(out().contains("Take elevator B."), out());
+    assertEquals(List.of("POST http://central.example:9090/api/requests "
+        + "{\"from\":0,\"to\":2}"), central.calls());
+    assertEquals("", err());
+  }
+
+  @Test
+  void withoutMockAndCentralSystemDownUserIsToldAndRunReturnsZero() {
+    central.fail(new ConnectException("Connection refused"));
+    final int exitCode = run("2\nquit\n");
+    assertEquals(0, exitCode);
+    assertEquals(lines(
+        "Elevator interface - floor 0 (floors 0 to 2).",
+        "Enter your destination floor, or \"quit\" to exit.",
+        "Destination floor>   The elevator system is not responding. "
+            + "Please try again.",
+        "Destination floor> Goodbye."),
+        out());
+    assertEquals("", err());
+  }
+
+  @Test
+  void withoutMockInvalidHostPrintsErrorAndUsageAndReturnsTwo() {
+    final int exitCode = run("", "--host", "a/b");
+    assertEquals(2, exitCode);
+    assertEquals(lines("Error: Not a valid host: \"a/b\".", USAGE), err());
+    assertEquals("", out());
+  }
+
+  @Test
+  void withMockHostIsNotUsedSoAnInvalidOneIsNotRejected() {
+    final int exitCode = run("2\nquit\n", "--host", "a/b", "--mock");
     assertEquals(0, exitCode);
     assertTrue(out().contains("Take elevator A."), out());
     assertEquals("", err());
