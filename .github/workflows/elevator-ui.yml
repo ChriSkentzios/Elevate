@@ -1,0 +1,41 @@
+name: elevator-ui
+
+on:
+  pull_request:
+    paths:
+      - "elevator-ui/**"
+      - ".github/workflows/elevator-ui.yml"
+  push:
+    branches: [main]
+    paths:
+      - "elevator-ui/**"
+      - ".github/workflows/elevator-ui.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: elevator-ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build, test and analyse
+        run: mvn -B verify
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elevator-ui-reports
+          path: |
+            elevator-ui/target/site/jacoco
+            elevator-ui/target/reports
+            elevator-ui/target/checkstyle-result.xml
+            elevator-ui/target/surefire-reports
