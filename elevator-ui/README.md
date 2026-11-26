@@ -33,6 +33,11 @@ whole program is tested through `Main.run`, which takes the arguments and
 the input, output and error streams and returns the exit code; `main` only
 passes it the standard streams and ends the process with that code.
 
+The console waits through a `Sleeper` it is given, like the streams. The
+program gives it a `ThreadSleeper` (`Thread.sleep`); the tests give it a
+`RecordingSleeper` that returns at once and records each pause, so the
+waiting cases run without waiting.
+
 ## Quality tools
 
 ```
@@ -108,22 +113,49 @@ Goodbye.
 |-------------------------|----------------------------------------------------------|
 | `Main`                  | Parse command-line arguments, wire objects, run the loop |
 | `ConsoleUserInterface`  | The text dialogue: prompt, parse, request, show result   |
-| `AssignmentService`     | Interface: `requestElevator(request) -> elevator letter` |
-| `MockAssignmentService` | Simulated assignment (round-robin A, B, …)               |
+| `AssignmentService`     | Interface: `requestElevator(request) -> result`, `checkStatus(code) -> result` |
+| `AssignmentResult`      | Request code, status and, once assigned, elevator letter |
+| `AssignmentStatus`      | `ASSIGNED` or `WAITING`                                  |
+| `MockAssignmentService` | Simulated assignment (round-robin A, B, …), codes R-000001, R-000002, …; can be set to keep requests waiting for a fixed number of status checks |
+| `Sleeper`               | Interface: pause for a given time (lets the tests skip the waiting) |
+| `ThreadSleeper`         | The real `Sleeper`, with `Thread.sleep`                  |
 | `AssignmentRequest`     | Validated origin + destination floors                    |
 | `BuildingConfiguration` | Floor bounds; validates floors                           |
 | `ElevatorRequestException` | A request could not be served (shown to the user)     |
 
+### Waiting for an elevator
+
+If no elevator is free, the service answers the request as waiting, with
+a request code. The console then shows a wait message and, without
+reading new input, checks the status of that request every 2 seconds
+(`STATUS_CHECK_INTERVAL`) for as long as it takes. When an elevator is
+assigned it shows it as usual and goes on to the next user. The request
+code is used only between the console and the service and is never shown
+to the user.
+
+The console never gives up on a waiting request by itself. The request
+stays queued in the central system, and if the console left it there,
+an elevator could later be assigned to a user who has gone. Whether and
+when a request is cancelled is for the central system to decide, as part
+of the REST contract.
+
+The simulated service used by the program assigns every request at once,
+so the program never waits. The waiting is switched on only in the tests,
+with `new MockAssignmentService(elevators, statusChecksUntilAssigned)`.
+
 ### Next step (when the REST contract is agreed)
 
 Add `RestAssignmentService implements AssignmentService` that submits the
-request over HTTP to the central control system and returns the assigned
-elevator letter. Replace the one line in `Main` that constructs
-`MockAssignmentService` (marked with a `TODO`). Nothing else changes.
+request over HTTP to the central control system and returns its result,
+and asks the status of a waiting request by its code. Replace the one line
+in `Main` that constructs `MockAssignmentService` (marked with a `TODO`).
+Nothing else changes.
 
 ## Handled cases
 
 - Valid destination -> assigned elevator letter
+- No elevator free -> "Please wait" message, status checked every 2 s
+  until an elevator is assigned, then the assigned elevator letter
 - Non-numeric input -> hint, loop continues
 - Floor out of range -> range message, loop continues
 - Origin == destination -> "already on floor N" message
