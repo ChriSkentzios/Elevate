@@ -8,6 +8,8 @@ public class ElevatorRequestException extends Exception {
   private static final long serialVersionUID = 1L;
 
   /**
+   * Creates the exception with a reason for the user.
+   *
    * @param message The reason the request could not be served.
    */
   public ElevatorRequestException(final String message) {
@@ -15,6 +17,8 @@ public class ElevatorRequestException extends Exception {
   }
 
   /**
+   * Creates the exception with a reason and the failure behind it.
+   *
    * @param message The reason the request could not be served.
    * @param cause The underlying exception.
    */

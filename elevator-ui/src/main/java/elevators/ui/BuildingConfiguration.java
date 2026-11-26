@@ -17,6 +17,8 @@ public final class BuildingConfiguration {
   private final int floorCount;
 
   /**
+   * Creates the floor bounds of a building.
+   *
    * @param lowestFloorNumber The ground floor number.
    * @param numberOfFloors How many levels the building has (3..200).
    */
@@ -33,6 +35,8 @@ public final class BuildingConfiguration {
   }
 
   /**
+   * Returns the ground floor.
+   *
    * @return The lowest floor number.
    */
   public int getLowestFloor() {
@@ -40,6 +44,8 @@ public final class BuildingConfiguration {
   }
 
   /**
+   * Returns the top floor.
+   *
    * @return The top floor number.
    */
   public int getHighestFloor() {
@@ -47,6 +53,8 @@ public final class BuildingConfiguration {
   }
 
   /**
+   * Tells whether a floor is inside the building.
+   *
    * @param floor The floor to test.
    * @return True if the floor exists in this building.
    */
@@ -55,6 +63,8 @@ public final class BuildingConfiguration {
   }
 
   /**
+   * Rejects a floor that is outside the building.
+   *
    * @param floor The floor to check.
    * @throws ElevatorRequestException If the floor is out of bounds.
    */

@@ -16,6 +16,8 @@ public final class AssignmentRequest {
   }
 
   /**
+   * Creates a request after checking both floors.
+   *
    * @param origin The floor the request is made from.
    * @param destination The floor the user wants to reach.
    * @param building The floor bounds to validate against.
@@ -37,6 +39,8 @@ public final class AssignmentRequest {
   }
 
   /**
+   * Returns where the user is.
+   *
    * @return The floor the request was made from.
    */
   public int getOriginFloor() {
@@ -44,6 +48,8 @@ public final class AssignmentRequest {
   }
 
   /**
+   * Returns where the user wants to go.
+   *
    * @return The floor the user wants to reach.
    */
   public int getDestinationFloor() {
