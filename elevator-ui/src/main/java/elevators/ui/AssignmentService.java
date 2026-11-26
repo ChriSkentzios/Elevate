@@ -16,6 +16,8 @@ public interface AssignmentService {
    * @param request The validated origin and destination.
    * @return The request's code and either the assigned elevator or the
    *     waiting status.
+   * @throws ServiceUnavailableException If the service cannot be reached
+   *     or does not answer.
    * @throws ElevatorRequestException If the request cannot be served.
    */
   AssignmentResult requestElevator(AssignmentRequest request)
@@ -27,8 +29,9 @@ public interface AssignmentService {
    * @param requestId The code returned by {@link #requestElevator}.
    * @return The request's current status and, once assigned, its
    *     elevator.
-   * @throws ElevatorRequestException If the code is unknown or the status
-   *     cannot be read.
+   * @throws ServiceUnavailableException If the service cannot be reached
+   *     or does not answer.
+   * @throws ElevatorRequestException If the code is unknown.
    */
   AssignmentResult checkStatus(String requestId)
           throws ElevatorRequestException;
