@@ -1,4 +1,4 @@
-package gr.aueb.dmst.mainelevators;
+package central;
 
 public class ElevatorAvailability {
 

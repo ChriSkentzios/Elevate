@@ -1,8 +1,23 @@
-package gr.aueb.dmst.mainelevators;
+package central;
+
 import java.util.ArrayList;
 import java.util.List;
 
 public class ElevatorAlgorithm {
+
+    public static class Elevator {
+        public enum Direction {
+            UP,
+            DOWN,
+            IDLE
+        }
+
+        public enum ElevatorStatus {
+            MOVING,
+            STOPPED,
+            IDLE
+        }
+    }
 
     //ορισμός σταθερών
     private static final int ELEVATOR_COUNT = 2;
@@ -12,7 +27,7 @@ public class ElevatorAlgorithm {
     //λήψη κατάστασης ανελκυστήρων από REST
     private final int[] currentFloor = new int[ELEVATOR_COUNT];
     private final Elevator.Direction[] direction = new Elevator.Direction[ELEVATOR_COUNT];
-    private final Elevator.ElevatorStatus[] status = new ElevatorStatus[ELEVATOR_COUNT];
+    private final Elevator.ElevatorStatus[] status = new Elevator.ElevatorStatus[ELEVATOR_COUNT];
 
     private final boolean[] initialized = new boolean[ELEVATOR_COUNT];
 
@@ -24,12 +39,21 @@ public class ElevatorAlgorithm {
         private final int startfloor;
         private final int destfloor;
         private final double arrivalTime;
+        private final int requestId;
 
-        public Assignment(int elevator, int startfloor, int destfloor, double arrivalTime) {
+        public enum RequestStatus {
+            WAITING,
+            ASSIGNED,
+            COMPLETED,
+            CANCELLED
+        }
+
+        public Assignment(int elevator, int startfloor, int destfloor, double arrivalTime, int requestId) {
             this.elevator = elevator;
             this.startfloor = startfloor;
             this.destfloor = destfloor;
             this.arrivalTime = arrivalTime;
+            this.requestId = requestId;
         }
 
         public int getElevator() {
@@ -47,10 +71,14 @@ public class ElevatorAlgorithm {
         public double getArrivalTime() {
             return arrivalTime;
         }
+
+        public int getRequestId() {
+            return requestId;
+        }
     }
         
 
-    public synchronized List<Assignment> requestElevator(int userFloor, int destfloor) {
+    public synchronized List<Assignment> requestElevator(int userFloor, int destfloor, int id) {
 
         validateFloor(userFloor);
         validateFloor(destfloor);
@@ -64,31 +92,31 @@ public class ElevatorAlgorithm {
         // σειρά FIFO για ουρά
         if (!WaitingQueue.EmptyQueue()) {
 
-            if (!WaitingQueue.addRequest(userFloor, destfloor)) {
-                throw new IllegalStateException("Waiting queue is full");
-            }
+            WaitingQueue.Request request = WaitingQueue.addRequest(userFloor, destfloor, id);
 
-            return processWaitingQueue();
+            if (request == null) {
+            throw new IllegalStateException("Waiting queue is full");
+            }
         }
 
         int selectedElevator = findBestElevator(userFloor);
 
         // Αν δεν υπάρχει διαθέσιμος ανελκυστήρας, το αίτημα προστίθεται στην ουρά
-        if (selectedElevator == -1) {
+       if (selectedElevator == -1) {
+         WaitingQueue.Request request = WaitingQueue.addRequest(userFloor, destfloor, id);
 
-            if (!WaitingQueue.addRequest(userFloor, destfloor)) {
-                throw new IllegalStateException("Waiting queue is full");
-            }
+         if (request == null) {
+           throw new IllegalStateException("Waiting queue is full");
+         }
 
-            return assignments;
-        }
-
+         return assignments;
+       }
         // δέσμευση χωρητικότητας ανελκυστήρα
         ElevatorAvailability.newEntrance(selectedElevator);
 
         double arrivalTime = calculateArrivalTime(selectedElevator, userFloor);
 
-        assignments.add(new Assignment(selectedElevator, userFloor, destfloor, arrivalTime));
+        assignments.add(new Assignment(selectedElevator, userFloor, destfloor, arrivalTime, id));
 
         return assignments;
 
@@ -138,6 +166,7 @@ public class ElevatorAlgorithm {
             int startFloor = request.getStartfloor();
             int destfloor = request.getDestfloor();
             int selectedElevator = findBestElevator(startFloor);
+            int id = request.getRequestId();
 
             // Το αίτημα παραμένει στην ουρά αν δεν υπάρχει διαθέσιμος ανελκυστήρας
             if (selectedElevator == -1) {
@@ -148,7 +177,7 @@ public class ElevatorAlgorithm {
 
             double arrivalTime = calculateArrivalTime(selectedElevator, startFloor);
 
-            assignments.add(new Assignment(selectedElevator, startFloor, destfloor, arrivalTime));
+            assignments.add(new Assignment(selectedElevator, startFloor, destfloor, arrivalTime, id));
 
             // Αφαίρεση μετά την επιτυχημένη ανάθεση.
             WaitingQueue.removeRequest();
