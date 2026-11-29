@@ -1,7 +1,8 @@
 # Elevator User Interface (Άτομο 7)
 
-Command-line user interface for the destination-dispatch elevator system
-(Programming II team project).
+User interface for the destination-dispatch elevator system
+(Programming II team project), in the console or, with `--gui`, in a
+window (Swing, part of Java SE; no other library).
 
 The user, standing at an installation floor, enters a destination floor and
 the interface shows the identifier letter of the elevator assigned to them
@@ -16,8 +17,10 @@ has **not yet been tried against the central system's real server**, which
 is still unfinished. Until it runs, start the interface with `--mock` to
 use the simulated service (`MockAssignmentService`).
 
-The console talks only to the `AssignmentService` interface and knows
-nothing about HTTP: only `Main` chooses which service it gets.
+The console and the window talk only to the `AssignmentService`
+interface and know nothing about HTTP: only `Main` chooses which service
+they get. So both work with `--mock` and with the central system, and a
+change of the REST contract changes neither.
 
 ## Requirements
 
@@ -50,6 +53,21 @@ program gives it a `ThreadSleeper` (`Thread.sleep`); the tests give it a
 `RecordingSleeper` that returns at once and records each pause, so the
 waiting cases run without waiting.
 
+The window is tested the same way, without a screen (see
+[The window](#the-window---gui)). Its whole behaviour is in
+`DestinationScreen`, which has no Swing in it and is driven by a
+`ManualBackgroundCaller` (keeps each call to the service until the test
+runs it) and a `ManualScheduler` (a clock that moves only when the test
+moves it). The contents of the window, `DestinationPanel`, are only
+components, which can be made without a screen: the tests build the panel
+in a plain container, click its buttons, type keys and read its labels.
+`Main.run` has a third form that takes the launcher of the window, so
+`--gui` is tested with one that only records what it was asked to open.
+
+The tests run with `-Djava.awt.headless=true` (see `pom.xml`), so they
+behave the same on a developer's machine as on GitHub Actions, which has
+no screen, and cannot open a window by mistake.
+
 ## Quality tools
 
 ```
@@ -78,10 +96,23 @@ The JaCoCo agent is attached with paths relative to the project directory
 (see the comment in `pom.xml`), so coverage also works when the project is
 under a folder whose name has non-ASCII characters.
 
-Not covered by the unit tests, on purpose: `JdkHttpTransport`, the thin
-class that makes the real HTTP calls (a unit test of it would need a
-network or a server), the one line of `Main.run` that hands it to the
-program, and `Main.main`, which ends the process.
+Not covered by the unit tests, on purpose:
+
+- `JdkHttpTransport`, the thin class that makes the real HTTP calls (a
+  unit test of it would need a network or a server), the one line of
+  `Main.run` that hands it to the program, and `Main.main`, which ends the
+  process.
+- `SwingUserInterface`, which only makes the window (`JFrame`), puts the
+  tested `DestinationPanel` in it, passes it the keyboard and shows the
+  Yes/No question of Exit. A window or a question cannot be shown
+  without a screen, and the tests have none. That the Exit button is
+  there, asks to close the program and works while the keypad is off is
+  tested in `DestinationPanelTest`.
+- `SwingTimerScheduler`, a few lines around a `javax.swing.Timer`: a test
+  of it would have to wait for real time to pass, which the tests never
+  do.
+
+These were checked by hand (see [Checked by hand](#checked-by-hand)).
 
 ## Run
 
@@ -110,6 +141,18 @@ Without the central system, with the simulated service:
 java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --elevators 2 --mock
 ```
 
+In a window instead of the console: the same arguments, plus `--gui`.
+
+```
+java -jar target/elevator-ui-0.1.0.jar --gui --mock --floor 0 --floors 200
+java -jar target/elevator-ui-0.1.0.jar --gui --host localhost --port 8080
+```
+
+or `mvn exec:java -Dexec.args="--gui --mock"`. The program goes on until
+the window is closed. On a machine without a screen, `--gui` prints
+"Error: --gui needs a screen, and none is available." and ends with exit
+code 1.
+
 ### Arguments
 
 | Argument       | Meaning                                   | Default     |
@@ -120,6 +163,7 @@ java -jar target/elevator-ui-0.1.0.jar --floor 0 --floors 3 --elevators 2 --mock
 | `--port P`     | Central-system port, 1–65535              | 8080        |
 | `--mock`       | Use the simulated service instead of the central system; `--host` and `--port` are then not used | off |
 | `--elevators K`| Number of elevators (2–20); used only with `--mock`, since the central system knows its own elevators | 2 |
+| `--gui`        | Show the interface in a window instead of the console; the console input is then not read | off |
 
 Floors are numbered from `0` (ground floor) upward.
 
@@ -214,6 +258,14 @@ Goodbye.
 | `BuildingConfiguration` | Floor bounds; validates floors                           |
 | `ElevatorRequestException` | A request could not be served (shown to the user)     |
 | `ServiceUnavailableException` | The service could not be reached or did not answer; carries the cause (not shown to the user) |
+| `DestinationScreen`     | What the window shows and does, without Swing: keypad entry, request, waiting, messages, clearing for the next user |
+| `DestinationPanel`      | The contents of the window (Swing components, no window): keypad, labels and Exit button; passes key presses to `DestinationScreen`, redraws from it |
+| `SwingUserInterface`    | The window: puts a `DestinationPanel` in a `JFrame`, passes it the keyboard, asks Yes/No before Exit closes the program |
+| `BackgroundCaller`      | Interface: make a call to the service on another thread and hand its outcome back (lets the tests run each call by hand) |
+| `SwingWorkerCaller`     | The real `BackgroundCaller`, with a `SwingWorker`             |
+| `Scheduler`             | Interface: run a task once after a delay (lets the tests move a clock of their own) |
+| `SwingTimerScheduler`   | The real `Scheduler`, with a `javax.swing.Timer` that does not repeat |
+| `GuiLauncher`           | Interface: open the window (lets the tests check `--gui` without a screen) |
 
 ### Waiting for an elevator
 
@@ -261,6 +313,108 @@ If the thread is interrupted during an HTTP call, the call ends as "not
 responding" and the thread stays interrupted: `AssignmentService` cannot
 throw `InterruptedException`, and the console code was not to change.
 
+## The window (`--gui`)
+
+```
++---------------------------------------------------+
+|  Elevator interface - floor 0 (floors 0 to 199).  |
+|                                                   |
+|              Destination: [ 125 ]                 |
+|                                                   |
+|              [ 1 ]  [ 2 ]  [ 3 ]                  |
+|              [ 4 ]  [ 5 ]  [ 6 ]                  |
+|              [ 7 ]  [ 8 ]  [ 9 ]                  |
+|              [Del]  [ 0 ]  [Go ]                  |
+|                                                   |
+|                       A                           |
+|              Take elevator A.                     |
+|                                          [Exit]   |
++---------------------------------------------------+
+```
+
+The destination is typed on a keypad, or with the digits, Backspace and
+Enter of the keyboard, so the same window serves 3 floors and 200: the
+entry takes as many digits as the highest floor has. Buttons per floor
+would not fit 200 floors, and a free text field would need a full
+keyboard at the floor. Since only digits can be typed, the console's
+"is not a floor number" message never appears in the window. Floors are
+checked with `AssignmentRequest` and `BuildingConfiguration`, as in the
+console, so the messages are the same.
+
+It behaves as the console does and shows the same messages:
+
+- An assigned elevator is shown as a large letter, with "Take elevator
+  X.".
+- If no elevator is free, the wait message is shown and the request's
+  status is checked 2 s after each answer, for as long as it takes; the
+  keypad stays off meanwhile. The request code is never shown.
+- If the service does not answer, on the request or while waiting, "The
+  elevator system is not responding. Please try again." is shown, the
+  keypad works again and the destination stays typed: Go tries again.
+- A refusal (out of range, already on the floor, refused by the central
+  system) shows its message.
+- 10 s after a result (`RESULT_DISPLAY_TIME`) the screen clears for the
+  next user. A key pressed before then clears it at once, so the next
+  user never waits for it and a longer time costs nothing, while a
+  shorter one could leave a slow reader without their letter.
+- The Exit button, apart from the keypad, asks "Close the elevator
+  interface?" with Yes and No; Yes ends the program with exit code 0, as
+  "quit" does in the console. The question is there because the screen
+  stands at the floor, where a passenger could touch Exit by mistake and
+  close the station for everyone; No is the default answer, so an Enter
+  pressed by mistake does not close it either. Exit works even while the
+  keypad is off, so the program can always be closed.
+- Closing the window with its close button also ends the program with
+  exit code 0.
+
+### Why the window never freezes
+
+- `DestinationScreen` never calls the service itself. Every call goes
+  through the `BackgroundCaller`. `SwingWorkerCaller` makes it in
+  `doInBackground()`, on a worker thread, and hands the outcome over in
+  `done()`, on the event dispatch thread (EDT). A REST call that takes
+  the full 2 + 5 s of the time limits therefore never runs on the EDT.
+- The pauses are `javax.swing.Timer`s, which fire on the EDT. All they do
+  there is start the next call, again through the `BackgroundCaller`.
+  So the EDT only changes texts and starts timers.
+- Everything that touches `DestinationScreen` (key presses, `done()`,
+  timers) runs on the EDT, so it needs no locking.
+- At most one call is in progress at a time: the keypad is off, and key
+  presses are ignored, until its outcome has arrived. So the simulated
+  service, which is not thread-safe, is never called by two threads at
+  once.
+- The timer does not repeat: the next status check is scheduled only
+  after the answer to the last one, as the console pauses and then
+  checks. A slow central system cannot pile checks up.
+- If the service throws an exception it was not expected to (a
+  `RuntimeException`), the console would end, but the window would keep
+  its keypad off for good. `SwingWorkerCaller` hands it on as a
+  `ServiceUnavailableException`, so the user is told that the system
+  does not respond and can try again. An `Error` is thrown again.
+
+The test `serviceIsCalledOnlyWhenTheBackgroundCallRuns` checks that the
+screen never calls the service itself, and `SwingWorkerCallerTest` checks,
+without a screen, that the real caller makes the call away from the EDT
+and hands the outcome over on the EDT. Its tests wait for the outcome
+with a latch; the latch's 10 s limit is only a safety net, so that a
+broken caller fails the test instead of hanging the build.
+
+`DestinationPanelTest` checks that the keys are off, with a wait cursor,
+while a call is in progress, and on again once its outcome has arrived.
+
+### Checked by hand
+
+Making the window itself (`SwingUserInterface`) is not unit-tested (see
+[Quality tools](#quality-tools)). The window was checked by hand:
+
+- with `--gui --mock` it opens and gives elevators, with the refusal
+  messages and the clearing of the screen as described above;
+- with `--gui` and the central system not running, it shows "not
+  responding";
+- with `--gui --host 10.255.255.1`, an address that never answers, it
+  shows "not responding" once the 2 s connection time limit runs out;
+- Exit asks for confirmation: No keeps the window open, Yes closes it.
+
 ## Handled cases
 
 - Valid destination -> assigned elevator letter
@@ -277,3 +431,4 @@ throw `InterruptedException`, and the console code was not to change.
   this request" if it gives none), loop continues
 - Bad argument, a value outside its limits, or a host that is not a host
   name or IP address -> error + usage, exit code 2
+- `--gui` on a machine without a screen -> error, exit code 1

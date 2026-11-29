@@ -108,8 +108,11 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${surefire.version}</version>
         <configuration>
-          <!-- Relative to the project directory, where the tests run. -->
-          <argLine>-javaagent:target/jacoco-agent.jar=destfile=target/jacoco.exec</argLine>
+          <!-- Relative to the project directory, where the tests run.
+               java.awt.headless: the tests never have a screen, on a
+               developer's machine as on GitHub Actions, so they run the
+               same everywhere and cannot open a window by mistake. -->
+          <argLine>-javaagent:target/jacoco-agent.jar=destfile=target/jacoco.exec -Djava.awt.headless=true</argLine>
         </configuration>
       </plugin>
       <plugin>

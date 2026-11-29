@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.HeadlessException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -11,6 +12,7 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -21,16 +23,25 @@ import org.junit.jupiter.api.Test;
  * <p>No test uses the network. With --mock the program uses the
  * simulated service; without it, the REST service talks to the
  * {@link FakeHttpTransport} of the test, which fails the test on any call
- * it was not prepared for.
+ * it was not prepared for. No test opens a window: with --gui the program
+ * is given a launcher that only records what it was asked to open.
  */
 class MainTest {
 
   private static final String USAGE =
       "Usage: elevator-ui [--floor N] [--host H] [--port P] "
-      + "[--floors C] [--elevators K] [--mock]";
+      + "[--floors C] [--elevators K] [--gui] [--mock]";
 
   /** The central system of each test; new for every test. */
   private final FakeHttpTransport central = new FakeHttpTransport();
+
+  /** The windows the program asked to open; new for every test. */
+  private final List<Window> windows = new ArrayList<>();
+
+  /** Records the window instead of opening it. */
+  private final GuiLauncher recordingLauncher =
+      (floor, building, service) ->
+          windows.add(new Window(floor, building, service));
 
   private final ByteArrayOutputStream capturedOut =
       new ByteArrayOutputStream();
@@ -55,6 +66,27 @@ class MainTest {
         new PrintStream(capturedOut, true, StandardCharsets.UTF_8),
         new PrintStream(capturedErr, true, StandardCharsets.UTF_8),
         () -> central);
+  }
+
+  /**
+   * Runs the program with the given window launcher.
+   *
+   * @param in Where user input is read from.
+   * @param launcher Opens the window of --gui.
+   * @param args The command-line arguments.
+   * @return The exit code.
+   */
+  private int runWith(final InputStream in, final GuiLauncher launcher,
+                      final String... args) {
+    return Main.run(args, in,
+        new PrintStream(capturedOut, true, StandardCharsets.UTF_8),
+        new PrintStream(capturedErr, true, StandardCharsets.UTF_8),
+        () -> central, launcher);
+  }
+
+  private int runGui(final String... args) {
+    return runWith(new ByteArrayInputStream(new byte[0]),
+        recordingLauncher, args);
   }
 
   private String out() {
@@ -262,5 +294,88 @@ class MainTest {
     assertEquals(
         lines("Error reading input: keyboard unplugged"), err());
     assertFalse(out().contains("Goodbye."), out());
+  }
+
+  @Test
+  void guiOpensWindowAtInstallationFloorAndReturnsZero() {
+    final int exitCode =
+        runGui("--gui", "--mock", "--floors", "5", "--floor", "3");
+    assertEquals(0, exitCode);
+    assertEquals(1, windows.size());
+    assertEquals(3, windows.get(0).floor());
+    assertEquals(0, windows.get(0).building().getLowestFloor());
+    assertEquals(4, windows.get(0).building().getHighestFloor());
+    assertEquals("", out());
+    assertEquals("", err());
+  }
+
+  @Test
+  void guiWithMockGivesTheWindowTheSimulatedService() {
+    runGui("--gui", "--mock");
+    assertTrue(windows.get(0).service() instanceof MockAssignmentService);
+  }
+
+  @Test
+  void guiWithoutMockGivesTheWindowTheCentralSystemWithoutCallingIt() {
+    runGui("--gui", "--host", "central.example", "--port", "9090");
+    assertTrue(windows.get(0).service() instanceof RestAssignmentService);
+    assertEquals(List.of(), central.calls());
+  }
+
+  @Test
+  void guiDoesNotReadTheInput() {
+    final InputStream broken = new InputStream() {
+      @Override
+      public int read() throws IOException {
+        throw new IOException("keyboard unplugged");
+      }
+    };
+    final int exitCode = runWith(broken, recordingLauncher, "--gui");
+    assertEquals(0, exitCode);
+    assertEquals(1, windows.size());
+    assertEquals("", err());
+  }
+
+  @Test
+  void guiWithoutScreenPrintsErrorAndReturnsOne() {
+    final GuiLauncher noScreen = (floor, building, service) -> {
+      throw new HeadlessException();
+    };
+    final int exitCode = runWith(
+        new ByteArrayInputStream(new byte[0]), noScreen, "--gui", "--mock");
+    assertEquals(1, exitCode);
+    assertEquals(
+        lines("Error: --gui needs a screen, and none is available."), err());
+    assertEquals("", out());
+  }
+
+  @Test
+  void guiWithBadArgumentReturnsTwoWithoutOpeningWindow() {
+    final int exitCode = runGui("--gui", "--floor", "9");
+    assertEquals(2, exitCode);
+    assertEquals(List.of(), windows);
+  }
+
+  @Test
+  void guiWithInvalidHostPrintsUsageAndReturnsTwoWithoutOpeningWindow() {
+    final int exitCode = runGui("--gui", "--host", "a/b");
+    assertEquals(2, exitCode);
+    assertEquals(lines("Error: Not a valid host: \"a/b\".", USAGE), err());
+    assertEquals(List.of(), windows);
+  }
+
+  @Test
+  void withoutGuiNoWindowIsOpenedAndTheConsoleRuns() {
+    final int exitCode = runWith(new ByteArrayInputStream(
+        "2\nquit\n".getBytes(StandardCharsets.UTF_8)),
+        recordingLauncher, "--mock");
+    assertEquals(0, exitCode);
+    assertEquals(List.of(), windows);
+    assertTrue(out().contains("Take elevator A."), out());
+  }
+
+  /** What the program asked the launcher to open. */
+  private record Window(int floor, BuildingConfiguration building,
+                        AssignmentService service) {
   }
 }
