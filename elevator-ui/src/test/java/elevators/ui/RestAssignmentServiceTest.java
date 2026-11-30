@@ -215,10 +215,31 @@ class RestAssignmentServiceTest {
   }
 
   @Test
-  void numericRequestCodeMeansServiceUnavailable() {
+  void numericRequestCodeIsReadAsText() throws ElevatorRequestException {
+    // The central system's server numbers its requests 1, 2, 3, ...
     transport.answer(200,
         "{\"requestId\": 1, \"status\": \"ASSIGNED\", \"elevator\": \"A\"}");
-    assertUnavailable(this::requestZeroToTwo);
+    final AssignmentResult result = requestZeroToTwo();
+    assertEquals("1", result.getRequestId());
+    assertEquals(Optional.of("A"), result.getElevator());
+  }
+
+  @Test
+  void requestCodeZeroIsAccepted() throws ElevatorRequestException {
+    transport.answer(200, "{\"requestId\": 0, \"status\": \"WAITING\"}");
+    assertEquals("0", requestZeroToTwo().getRequestId());
+  }
+
+  @Test
+  void invalidRequestCodesMeanServiceUnavailable() {
+    // Neither text nor a non-negative integer written with plain digits.
+    for (final String code : new String[] {
+        "1.5", "1.0", "-1", "1e3", "true", "null", "\"\""}) {
+      transport.answer(200, "{\"requestId\": " + code
+          + ", \"status\": \"ASSIGNED\", \"elevator\": \"A\"}");
+      assertInstanceOf(ParseException.class,
+          assertUnavailable(this::requestZeroToTwo).getCause(), code);
+    }
   }
 
   @Test
@@ -298,6 +319,28 @@ class RestAssignmentServiceTest {
         "{\"requestId\": \"R-000007\", \"status\": \"ASSIGNED\", "
         + "\"elevator\": \"A\"}");
     assertUnavailable(() -> service.checkStatus("R-000002"));
+  }
+
+  @Test
+  void statusOfNumericRequestCodeIsAskedAndAccepted()
+          throws ElevatorRequestException {
+    transport
+        .answer(200, "{\"requestId\": 1, \"status\": \"WAITING\"}")
+        .answer(200, "{\"requestId\": 1, \"status\": \"ASSIGNED\", "
+            + "\"elevator\": \"B\"}");
+    final String code = requestZeroToTwo().getRequestId();
+    final AssignmentResult result = service.checkStatus(code);
+    assertEquals(List.of("POST " + REQUESTS + " {\"from\":0,\"to\":2}",
+        "GET " + REQUESTS + "/1"), transport.calls());
+    assertEquals("1", result.getRequestId());
+    assertEquals(Optional.of("B"), result.getElevator());
+  }
+
+  @Test
+  void numericStatusAnswerAboutAnotherRequestMeansServiceUnavailable() {
+    transport.answer(200,
+        "{\"requestId\": 7, \"status\": \"ASSIGNED\", \"elevator\": \"A\"}");
+    assertUnavailable(() -> service.checkStatus("1"));
   }
 
   @Test

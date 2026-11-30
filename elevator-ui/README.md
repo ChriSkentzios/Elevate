@@ -144,6 +144,12 @@ request:  {"from": 0, "to": 2}
 400:      {"error": "<reason>"}          (e.g. a floor that does not exist)
 ```
 
+`requestId` is text (`"R-000001"`) or a non-negative integer (`1`). An
+integer is kept as its digits, so `1` becomes the code `"1"`, and a
+status check for it asks `GET /api/requests/1`. A number with a fraction
+or an exponent (`1.5`, `1.0`, `1e3`) is not a request code, even when its
+value is whole.
+
 **Status of a request** — `GET /api/requests/{id}`
 
 ```
@@ -162,8 +168,9 @@ How the client treats each answer:
 | 404 on a status check | "The elevator system does not know this request." |
 | no connection, time limit, any other status (404 on a request, 5xx, ...), or a body that cannot be read | "The elevator system is not responding. Please try again." |
 
-"Cannot be read" covers broken JSON, a missing or non-string `requestId`
-or `status`, an unknown status, `ASSIGNED` without an elevator, and a
+"Cannot be read" covers broken JSON, a `requestId` that is missing or is
+neither text nor a non-negative integer, a missing or non-string
+`status`, an unknown status, `ASSIGNED` without an elevator, and a
 status answer about another request id. A 400 is always a refusal, even
 without a readable reason, because trying again would not help. Fields the
 client does not know are ignored. The request id is percent-encoded in the
@@ -171,11 +178,12 @@ path. The JSON is read by a small parser of our own (`FlatJsonParser`),
 which accepts a flat object only, so the program needs no library.
 
 Note: the draft server in `CentralCostRestServer.java` (central system,
-work in progress) does not follow this proposal yet: its POST answers
-`{"assignedElevator": "A"}` and its status answer has a numeric
-`requestId` and the status `PENDING`. Against it, every request would
-show "not responding". One of the two must change once the contract is
-agreed.
+work in progress) answers with the same fields and statuses as above,
+with a numeric `requestId`, which the client accepts. It still differs in
+the path (`/requests`, without `/api`) and in the floor fields of the
+request (`startFloor` and `destinationFloor`, not `from` and `to`), so
+the two do not work together yet. One of the two must change once the
+contract is agreed.
 
 ## Example session
 
