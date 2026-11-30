@@ -1,3 +1,5 @@
+package control;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -8,93 +10,69 @@ import java.util.List;
  */
 public class Stop {
 
-    // Ο όροφος της στάσης.
     private final int floor;
-
-    // Τα αιτήματα επιβίβασης.
     private final List<String> pickUp;
-
-    // Τα αιτήματα αποβίβασης.
     private final List<String> dropOff;
 
-
-    /**
-     * Δημιουργεί μια νέα στάση σε συγκεκριμένο όροφο.
-     */
     public Stop(int floor) {
-
         this.floor = floor;
-
         this.pickUp = new ArrayList<>();
         this.dropOff = new ArrayList<>();
     }
 
+    // GETTERS
 
-    // -------------------- GETTERS --------------------
-
-    // Επιστρέφει τον όροφο της στάσης.
     public int getFloor() {
         return floor;
     }
 
-    // Επιστρέφει αντίγραφο των αιτημάτων επιβίβασης.
     public List<String> getPickUp() {
         return new ArrayList<>(pickUp);
     }
 
-    // Επιστρέφει αντίγραφο των αιτημάτων αποβίβασης.
     public List<String> getDropOff() {
         return new ArrayList<>(dropOff);
     }
 
+    // PICK UP
 
-    // -------------------- PICK UP --------------------
-
-    // Προσθέτει αίτημα επιβίβασης.
     public void addPickUp(String requestId) {
-
         validateRequestId(requestId);
 
-        if (pickUp.contains(requestId)) {
+        if (pickUp.contains(requestId) || dropOff.contains(requestId)) {
             throw new IllegalArgumentException(
-                    "Pickup request already exists");
+                    "Request already exists at this stop");
         }
 
         pickUp.add(requestId);
     }
 
-    // Αφαιρεί αίτημα επιβίβασης.
     public void removePickUp(String requestId) {
+        validateRequestId(requestId);
         pickUp.remove(requestId);
     }
 
+    // DROP OFF
 
-    // -------------------- DROP OFF --------------------
-
-    // Προσθέτει αίτημα αποβίβασης.
     public void addDropOff(String requestId) {
-
         validateRequestId(requestId);
 
-        if (dropOff.contains(requestId)) {
+        if (dropOff.contains(requestId) || pickUp.contains(requestId)) {
             throw new IllegalArgumentException(
-                    "Drop-off request already exists");
+                    "Request already exists at this stop");
         }
 
         dropOff.add(requestId);
     }
 
-    // Αφαιρεί αίτημα αποβίβασης.
     public void removeDropOff(String requestId) {
+        validateRequestId(requestId);
         dropOff.remove(requestId);
     }
 
+    // VALIDATION
 
-    // -------------------- VALIDATION --------------------
-
-    // Ελέγχει αν το αναγνωριστικό ενός αιτήματος είναι έγκυρο.
     private void validateRequestId(String requestId) {
-
         if (requestId == null || requestId.isBlank()) {
             throw new IllegalArgumentException(
                     "Invalid request ID");

@@ -1,144 +1,357 @@
+package control;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+
 public class Path {
 
-    /**
-     * Εκτελεί μια διαδρομή για τον ανελκυστήρα
-     * που έχει επιλεγεί από το κεντρικό σύστημα.
-     */
+    private static final long FLOOR_TRAVEL_TIME = 1900;
+    private static final long DOOR_OPEN_TIME = 3000;
+
+    private static final Set<Elevator> activeElevators =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
     public static void executeRoute(
             Elevator elevator, int startFloor, int destFloor) {
 
-        // Έλεγχος ανελκυστήρα.
         if (elevator == null) {
             throw new IllegalArgumentException(
-                    "Elevator cannot be null");
+                    "Elevator cannot be null"
+            );
         }
 
-        // Έλεγχος αν ο ανελκυστήρας είναι διαθέσιμος.
-        if (elevator.getStatus() != Elevator.ElevatorStatus.IDLE
-                || elevator.getDoors() != Elevator.DoorState.CLOSED) {
-            throw new IllegalStateException(
-                    "Elevator is not available");
+        startWorkerIfNeeded(elevator);
+    }
+
+    private static void startWorkerIfNeeded(Elevator elevator) {
+        synchronized (Path.class) {
+            synchronized (elevator) {
+                if (activeElevators.contains(elevator)) {
+                    return;
+                }
+
+                if (elevator.getStops().isEmpty()) {
+                    return;
+                }
+
+                activeElevators.add(elevator);
+
+                Thread worker = new Thread(
+                        () -> processRequests(elevator)
+                );
+
+                worker.start();
+            }
+        }
+    }
+
+    private static void processRequests(Elevator elevator) {
+        try {
+            while (true) {
+                Stop nextStop;
+
+                synchronized (Path.class) {
+                    synchronized (elevator) {
+                        nextStop = chooseNextStop(elevator);
+
+                        if (nextStop == null) {
+                            elevator.setDirection(
+                                    Elevator.Direction.IDLE
+                            );
+                            elevator.setStatus(
+                                    Elevator.ElevatorStatus.IDLE
+                            );
+                            activeElevators.remove(elevator);
+                            return;
+                        }
+                    }
+                }
+
+                moveToFloor(elevator, nextStop.getFloor());
+
+                Stop currentStop = elevator.getStopAtFloor(
+                        elevator.getCurrentFloor()
+                );
+
+                if (currentStop != null) {
+                    serveStop(elevator, currentStop);
+                }
+            }
+        } catch (RuntimeException exception) {
+            synchronized (Path.class) {
+                synchronized (elevator) {
+                    elevator.setDirection(Elevator.Direction.IDLE);
+                    elevator.setStatus(Elevator.ElevatorStatus.IDLE);
+                    activeElevators.remove(elevator);
+                }
+            }
+
+            System.err.println(
+                    "Elevator " + elevator.getElevatorName()
+                            + " stopped: " + exception.getMessage()
+            );
+        }
+    }
+
+    private static Stop chooseNextStop(Elevator elevator) {
+        List<Stop> stops = elevator.getStops();
+
+        if (stops.isEmpty()) {
+            return null;
         }
 
-        // Έλεγχος εγκυρότητας ορόφων.
-        if (startFloor < elevator.getMinFloor()
-                || startFloor > elevator.getMaxFloor()
-                || destFloor < elevator.getMinFloor()
-                || destFloor > elevator.getMaxFloor()
-                || startFloor == destFloor) {
-            throw new IllegalArgumentException("Invalid floors");
-        }
+        int currentFloor = elevator.getCurrentFloor();
+        Elevator.Direction direction = elevator.getDirection();
 
-        // Έλεγχος ύπαρξης στάσης παραλαβής.
-        Stop pickupStop = elevator.getStopAtFloor(startFloor);
-
-        if (pickupStop == null || pickupStop.getPickUp().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "No pickup request at start floor");
-        }
-
-        // Έλεγχος ύπαρξης στάσης προορισμού.
-        Stop destinationStop = elevator.getStopAtFloor(destFloor);
-
-        if (destinationStop == null) {
-            throw new IllegalArgumentException(
-                    "No destination stop found");
-        }
-
-        // Έλεγχος ότι κάθε επιβάτης έχει αντίστοιχο προορισμό.
-        for (String requestId : pickupStop.getPickUp()) {
-
-            if (!destinationStop.getDropOff().contains(requestId)) {
-                throw new IllegalArgumentException(
-                        "Missing destination for passenger: " + requestId);
+        for (Stop stop : stops) {
+            if (stop.getFloor() == currentFloor) {
+                return stop;
             }
         }
 
-        // Μετακίνηση προς τον όροφο παραλαβής.
-        moveToFloor(elevator, startFloor);
+        Stop selectedStop = findStopInDirection(
+                elevator, stops, direction
+        );
 
-        // Επιβίβαση επιβατών.
-        serveStop(elevator, pickupStop);
-
-        // Μετακίνηση προς τον όροφο προορισμού.
-        moveToFloor(elevator, destFloor);
-
-        // Αποβίβαση επιβατών.
-        serveStop(elevator, destinationStop);
-
-        // Ολοκλήρωση διαδρομής.
-        elevator.setDirection(Elevator.Direction.IDLE);
-        elevator.setStatus(Elevator.ElevatorStatus.IDLE);
-    }
-
-
-    /**
-     * Μετακινεί τον ανελκυστήρα προς έναν συγκεκριμένο όροφο.
-     */
-    private static void moveToFloor(
-            Elevator elevator, int targetFloor) {
-
-        // Καθορισμός κατεύθυνσης.
-        if (targetFloor > elevator.getCurrentFloor()) {
-            elevator.setDirection(Elevator.Direction.UP);
-
-        } else if (targetFloor < elevator.getCurrentFloor()) {
-            elevator.setDirection(Elevator.Direction.DOWN);
-
-        } else {
-            elevator.setDirection(Elevator.Direction.IDLE);
-            return;
+        if (selectedStop != null) {
+            return selectedStop;
         }
 
-        elevator.setStatus(Elevator.ElevatorStatus.MOVING);
+        Elevator.Direction oppositeDirection =
+                direction == Elevator.Direction.UP
+                        ? Elevator.Direction.DOWN
+                        : Elevator.Direction.UP;
 
-        // Μετακίνηση κατά έναν όροφο κάθε φορά.
-        while (elevator.getCurrentFloor() != targetFloor) {
+        if (direction == Elevator.Direction.IDLE) {
+            return findNearestStop(elevator, stops);
+        }
 
-            elevator.moveOneFloor();
+        selectedStop = findStopInDirection(
+                elevator, stops, oppositeDirection
+        );
 
-            // Έλεγχος για ενδιάμεση στάση.
-            if (elevator.getCurrentFloor() != targetFloor) {
+        if (selectedStop != null) {
+            elevator.setDirection(oppositeDirection);
+            return selectedStop;
+        }
 
-                Stop stop = elevator.getStopAtFloor(
-                        elevator.getCurrentFloor());
+        return findNearestStop(elevator, stops);
+    }
 
-                if (stop != null) {
-                    serveStop(elevator, stop);
+    private static Stop findStopInDirection(
+            Elevator elevator,
+            List<Stop> stops,
+            Elevator.Direction direction) {
 
-                    // Συνέχιση της κίνησης μετά την ενδιάμεση στάση.
-                    elevator.setStatus(Elevator.ElevatorStatus.MOVING);
+        if (direction == Elevator.Direction.IDLE) {
+            return null;
+        }
+
+        Stop selectedStop = null;
+        int currentFloor = elevator.getCurrentFloor();
+
+        for (Stop stop : stops) {
+            int floor = stop.getFloor();
+
+            boolean ahead =
+                    direction == Elevator.Direction.UP
+                            ? floor > currentFloor
+                            : floor < currentFloor;
+
+            if (!ahead) {
+                continue;
+            }
+
+            if (hasRequestInDirection(elevator, stop, direction)) {
+                if (selectedStop == null
+                        || (direction == Elevator.Direction.UP
+                        && floor < selectedStop.getFloor())
+                        || (direction == Elevator.Direction.DOWN
+                        && floor > selectedStop.getFloor())) {
+
+                    selectedStop = stop;
                 }
             }
         }
+
+        return selectedStop;
     }
 
+    private static boolean hasRequestInDirection(
+            Elevator elevator,
+            Stop stop,
+            Elevator.Direction direction) {
 
-    /**
-     * Εξυπηρετεί μια στάση:
-     * ανοίγει τις πόρτες, αποβιβάζει και επιβιβάζει επιβάτες
-     * και στη συνέχεια κλείνει τις πόρτες.
-     */
-    private static void serveStop(Elevator elevator, Stop stop) {
-
-        // Άνοιγμα θυρών.
-        elevator.setStatus(Elevator.ElevatorStatus.DOORS_OPEN);
-        elevator.setDoors(Elevator.DoorState.OPEN);
-
-        // Αποβίβαση επιβατών.
-        for (String requestId : stop.getDropOff()) {
-            elevator.removePassenger(requestId);
+        if (!stop.getDropOff().isEmpty()) {
+            return true;
         }
 
-        // Επιβίβαση επιβατών.
         for (String requestId : stop.getPickUp()) {
-            elevator.addPassenger(requestId);
+            Stop destination = findDestinationStop(
+                    elevator, requestId
+            );
+
+            if (destination == null) {
+                continue;
+            }
+
+            if (direction == Elevator.Direction.UP
+                    && destination.getFloor() > stop.getFloor()) {
+                return true;
+            }
+
+            if (direction == Elevator.Direction.DOWN
+                    && destination.getFloor() < stop.getFloor()) {
+                return true;
+            }
         }
 
-        // Κλείσιμο θυρών.
-        elevator.setDoors(Elevator.DoorState.CLOSED);
+        return false;
+    }
 
-        // Αφαίρεση της στάσης από το πρόγραμμα.
-        elevator.removeStop(stop);
+    private static Stop findDestinationStop(
+            Elevator elevator, String requestId) {
+
+        for (Stop stop : elevator.getStops()) {
+            if (stop.getDropOff().contains(requestId)) {
+                return stop;
+            }
+        }
+
+        return null;
+    }
+
+    private static Stop findNearestStop(
+            Elevator elevator, List<Stop> stops) {
+
+        Stop nearest = null;
+        int distance = Integer.MAX_VALUE;
+        int currentFloor = elevator.getCurrentFloor();
+
+        for (Stop stop : stops) {
+            int currentDistance = Math.abs(
+                    stop.getFloor() - currentFloor
+            );
+
+            if (currentDistance < distance) {
+                distance = currentDistance;
+                nearest = stop;
+            }
+        }
+
+        if (nearest != null) {
+            elevator.setDirection(
+                    nearest.getFloor() > currentFloor
+                            ? Elevator.Direction.UP
+                            : Elevator.Direction.DOWN
+            );
+        }
+
+        return nearest;
+    }
+
+    private static void moveToFloor(
+            Elevator elevator, int targetFloor) {
+
+        while (elevator.getCurrentFloor() != targetFloor) {
+            synchronized (elevator) {
+                if (targetFloor > elevator.getCurrentFloor()) {
+                    elevator.setDirection(Elevator.Direction.UP);
+                } else {
+                    elevator.setDirection(Elevator.Direction.DOWN);
+                }
+
+                elevator.setStatus(Elevator.ElevatorStatus.MOVING);
+                elevator.moveOneFloor();
+            }
+
+            waitFor(FLOOR_TRAVEL_TIME);
+
+            Stop intermediateStop;
+
+            synchronized (elevator) {
+                intermediateStop = elevator.getStopAtFloor(
+                        elevator.getCurrentFloor()
+                );
+            }
+
+            if (intermediateStop != null) {
+                serveStop(elevator, intermediateStop);
+            }
+        }
+    }
+
+    private static void serveStop(Elevator elevator, Stop stop) {
+        synchronized (elevator) {
+            validateStopRequests(elevator, stop);
+
+            elevator.setStatus(
+                    Elevator.ElevatorStatus.DOORS_OPEN
+            );
+            elevator.setDoors(Elevator.DoorState.OPEN);
+
+            waitFor(DOOR_OPEN_TIME);
+
+            for (String requestId : stop.getDropOff()) {
+                elevator.removePassenger(requestId);
+            }
+
+            for (String requestId : stop.getPickUp()) {
+                elevator.addPassenger(requestId);
+            }
+
+            elevator.setDoors(Elevator.DoorState.CLOSED);
+            elevator.removeStop(stop);
+        }
+    }
+
+    private static void validateStopRequests(
+            Elevator elevator, Stop stop) {
+
+        List<String> passengers = new ArrayList<>(
+                elevator.getOnboard()
+        );
+
+        for (String requestId : stop.getDropOff()) {
+            if (!passengers.remove(requestId)) {
+                throw new IllegalStateException(
+                        "Passenger is not inside the elevator: "
+                                + requestId
+                );
+            }
+        }
+
+        for (String requestId : stop.getPickUp()) {
+            if (passengers.contains(requestId)) {
+                throw new IllegalStateException(
+                        "Passenger is already inside the elevator: "
+                                + requestId
+                );
+            }
+
+            passengers.add(requestId);
+        }
+
+        if (passengers.size() > elevator.getCapacity()) {
+            throw new IllegalStateException(
+                    "Elevator capacity exceeded"
+            );
+        }
+    }
+
+    private static void waitFor(long milliseconds) {
+        try {
+            Thread.sleep(milliseconds);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+
+            throw new IllegalStateException(
+                    "Elevator movement was interrupted",
+                    exception
+            );
+        }
     }
 }

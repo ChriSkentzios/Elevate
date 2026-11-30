@@ -1,3 +1,5 @@
+package control;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,35 +25,22 @@ public class Elevator {
         OPEN, CLOSED
     }
 
-    // Μοναδικός αριθμητικός κωδικός.
     private final int elevatorId;
-
-    // Το γράμμα αναγνώρισης του ανελκυστήρα.
     private final String elevatorName;
 
-    // Ο τρέχων όροφος.
     private int currentFloor;
 
-    // Τα επιτρεπόμενα όρια ορόφων.
     private final int minFloor;
     private final int maxFloor;
 
-    // Η κατεύθυνση και η κατάσταση λειτουργίας.
     private Direction direction;
     private ElevatorStatus status;
-
-    // Η κατάσταση των θυρών.
     private DoorState doors;
 
-    // Η μέγιστη χωρητικότητα.
     private final int capacity;
 
-    // Οι επιβάτες που βρίσκονται μέσα.
     private final List<String> onboard;
-
-    // Οι προγραμματισμένες στάσεις.
     private final List<Stop> stops;
-
 
     /**
      * Δημιουργεί έναν ανελκυστήρα με συγκεκριμένες παραμέτρους.
@@ -89,7 +78,6 @@ public class Elevator {
         this.onboard = new ArrayList<>();
         this.stops = new ArrayList<>();
     }
-
 
     // -------------------- GETTERS --------------------
 
@@ -158,7 +146,6 @@ public class Elevator {
                 + ", Load: " + getLoad() + "/" + capacity;
     }
 
-
     // -------------------- PASSENGERS --------------------
 
     // Προσθέτει έναν επιβάτη.
@@ -188,7 +175,6 @@ public class Elevator {
 
         onboard.remove(requestId);
     }
-
 
     // -------------------- STOPS --------------------
 
@@ -242,7 +228,6 @@ public class Elevator {
         return null;
     }
 
-
     // -------------------- SETTERS --------------------
 
     // Αλλάζει τον τρέχοντα όροφο.
@@ -272,6 +257,12 @@ public class Elevator {
             throw new IllegalArgumentException("Status cannot be null");
         }
 
+        if (status == ElevatorStatus.MOVING
+                && doors == DoorState.OPEN) {
+            throw new IllegalStateException(
+                    "Cannot move while doors are open");
+        }
+
         this.status = status;
     }
 
@@ -290,7 +281,6 @@ public class Elevator {
 
         this.doors = doors;
     }
-
 
     // -------------------- MOVEMENT --------------------
 
