@@ -196,8 +196,8 @@ class MainTest {
         "--host", "central.example", "--port", "9090");
     assertEquals(0, exitCode);
     assertTrue(out().contains("Take elevator B."), out());
-    assertEquals(List.of("POST http://central.example:9090/api/requests "
-        + "{\"from\":0,\"to\":2}"), central.calls());
+    assertEquals(List.of("POST http://central.example:9090/requests "
+        + "{\"startFloor\":0,\"destinationFloor\":2}"), central.calls());
     assertEquals("", err());
   }
 

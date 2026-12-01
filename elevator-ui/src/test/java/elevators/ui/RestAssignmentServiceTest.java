@@ -21,7 +21,7 @@ import org.junit.jupiter.api.function.Executable;
 class RestAssignmentServiceTest {
 
   private static final String REQUESTS =
-      "http://localhost:8080/api/requests";
+      "http://localhost:8080/requests";
 
   private static final String UNKNOWN_REQUEST =
       "The elevator system does not know this request.";
@@ -71,8 +71,8 @@ class RestAssignmentServiceTest {
         "{\"requestId\": \"R-000001\", \"status\": \"ASSIGNED\", "
         + "\"elevator\": \"A\"}");
     requestZeroToTwo();
-    assertEquals(List.of("POST " + REQUESTS + " {\"from\":0,\"to\":2}"),
-        transport.calls());
+    assertEquals(List.of("POST " + REQUESTS
+        + " {\"startFloor\":0,\"destinationFloor\":2}"), transport.calls());
   }
 
   @Test
@@ -82,8 +82,8 @@ class RestAssignmentServiceTest {
         "{\"requestId\": \"R-000001\", \"status\": \"WAITING\"}");
     new RestAssignmentService("central.example", 9090, central)
         .requestElevator(AssignmentRequest.of(1, 0, building));
-    assertEquals(List.of("POST http://central.example:9090/api/requests "
-        + "{\"from\":1,\"to\":0}"), central.calls());
+    assertEquals(List.of("POST http://central.example:9090/requests "
+        + "{\"startFloor\":1,\"destinationFloor\":0}"), central.calls());
   }
 
   @Test
@@ -330,7 +330,8 @@ class RestAssignmentServiceTest {
             + "\"elevator\": \"B\"}");
     final String code = requestZeroToTwo().getRequestId();
     final AssignmentResult result = service.checkStatus(code);
-    assertEquals(List.of("POST " + REQUESTS + " {\"from\":0,\"to\":2}",
+    assertEquals(List.of("POST " + REQUESTS
+        + " {\"startFloor\":0,\"destinationFloor\":2}",
         "GET " + REQUESTS + "/1"), transport.calls());
     assertEquals("1", result.getRequestId());
     assertEquals(Optional.of("B"), result.getElevator());
@@ -371,8 +372,8 @@ class RestAssignmentServiceTest {
         .answer(200, "{\"requestId\": \"R-1\", \"status\": \"WAITING\"}");
     new RestAssignmentService("127.0.0.1", 8080, central).checkStatus("R-1");
     new RestAssignmentService("::1", 8080, central).checkStatus("R-1");
-    assertEquals(List.of("GET http://127.0.0.1:8080/api/requests/R-1",
-        "GET http://[::1]:8080/api/requests/R-1"), central.calls());
+    assertEquals(List.of("GET http://127.0.0.1:8080/requests/R-1",
+        "GET http://[::1]:8080/requests/R-1"), central.calls());
   }
 
   @Test
