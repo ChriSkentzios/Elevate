@@ -131,6 +131,26 @@ class CommandLineOptionsTest {
   }
 
   @Test
+  void consoleIsUsedUnlessGuiIsGiven() {
+    assertFalse(parse().isGui());
+  }
+
+  @Test
+  void guiArgumentSelectsTheWindowAndTakesNoValue() {
+    final Main.CommandLineOptions options =
+        parse("--gui", "--floors", "5", "--mock");
+    assertTrue(options.isGui());
+    assertTrue(options.isMock());
+    assertEquals(5, options.getFloorCount());
+  }
+
+  @Test
+  void usageListsTheGuiArgument() {
+    final String usage = Main.CommandLineOptions.usage();
+    assertTrue(usage.contains(" [--gui] "), usage);
+  }
+
+  @Test
   void usageListsTheMockArgument() {
     final String usage = Main.CommandLineOptions.usage();
     assertTrue(usage.endsWith(" [--mock]"), usage);

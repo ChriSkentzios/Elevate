@@ -1,5 +1,6 @@
 package elevators.ui;
 
+import java.awt.HeadlessException;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,13 +14,15 @@ import java.util.function.Supplier;
  *
  * <pre>
  *   Usage: elevator-ui [--floor N] [--host H] [--port P]
- *                      [--floors C] [--elevators K] [--mock]
+ *                      [--floors C] [--elevators K] [--gui] [--mock]
  * </pre>
  *
  * <p>Assignments come from the central control system at --host and
  * --port, over REST. With --mock they come from the simulated service
  * instead, so the interface can be tried while the central system is not
  * running.
+ *
+ * <p>The dialogue runs in the console, or with --gui in a window.
  */
 public final class Main {
 
@@ -49,7 +52,10 @@ public final class Main {
   /** Exit code after a normal run. */
   private static final int EXIT_OK = 0;
 
-  /** Exit code when reading the user's input failed. */
+  /**
+   * Exit code when reading the user's input failed, or when --gui is given
+   * and there is no screen to show the window on.
+   */
   private static final int EXIT_READ_ERROR = 1;
 
   /** Exit code for an unknown, incomplete or out-of-range argument. */
@@ -80,8 +86,9 @@ public final class Main {
    * @param in Where user input is read from.
    * @param out Where prompts and results are written.
    * @param err Where error messages are written.
-   * @return The exit code: 0 after a normal run, 2 for a bad argument,
-   *     1 if reading the input failed.
+   * @return The exit code: 0 after a normal run or once the window is
+   *     open, 2 for a bad argument, 1 if reading the input failed or there
+   *     is no screen for the window.
    */
   static int run(final String[] args, final InputStream in,
                  final PrintStream out, final PrintStream err) {
@@ -100,12 +107,36 @@ public final class Main {
    * @param err Where error messages are written.
    * @param transports Gives the transport; asked only without --mock, so
    *     with --mock no HTTP client is created at all.
-   * @return The exit code: 0 after a normal run, 2 for a bad argument,
-   *     1 if reading the input failed.
+   * @return The exit code: 0 after a normal run or once the window is
+   *     open, 2 for a bad argument, 1 if reading the input failed or there
+   *     is no screen for the window.
    */
   static int run(final String[] args, final InputStream in,
                  final PrintStream out, final PrintStream err,
                  final Supplier<HttpTransport> transports) {
+    return run(args, in, out, err, transports, SwingUserInterface::open);
+  }
+
+  /**
+   * Runs the interface as {@link #run(String[], InputStream, PrintStream,
+   * PrintStream, Supplier)} does, but opens the window of --gui through the
+   * given launcher, so that the unit tests can run the program with --gui
+   * and still without a screen.
+   *
+   * @param args Command-line arguments.
+   * @param in Where user input is read from; not read with --gui.
+   * @param out Where prompts and results are written; not used with --gui.
+   * @param err Where error messages are written.
+   * @param transports Gives the transport; asked only without --mock.
+   * @param windows Opens the window; used only with --gui.
+   * @return The exit code: 0 after a normal run or once the window is
+   *     open, 2 for a bad argument, 1 if reading the input failed or there
+   *     is no screen for the window.
+   */
+  static int run(final String[] args, final InputStream in,
+                 final PrintStream out, final PrintStream err,
+                 final Supplier<HttpTransport> transports,
+                 final GuiLauncher windows) {
     final CommandLineOptions options;
     try {
       options = CommandLineOptions.parse(args);
@@ -136,6 +167,10 @@ public final class Main {
       return EXIT_BAD_ARGUMENT;
     }
 
+    if (options.isGui()) {
+      return openWindow(options, building, service, windows, err);
+    }
+
     final BufferedReader reader = new BufferedReader(
         new InputStreamReader(in, StandardCharsets.UTF_8));
     final ConsoleUserInterface ui = new ConsoleUserInterface(
@@ -152,7 +187,28 @@ public final class Main {
   }
 
   /**
-   * Builds the service the console gets its assignments from.
+   * Opens the window of --gui. The program then goes on in the window,
+   * on the Swing event dispatch thread, until the window is closed.
+   *
+   * @return 0 once the window is open, 1 if there is no screen.
+   */
+  private static int openWindow(final CommandLineOptions options,
+                                final BuildingConfiguration building,
+                                final AssignmentService service,
+                                final GuiLauncher windows,
+                                final PrintStream err) {
+    try {
+      windows.open(options.getInstallationFloor(), building, service);
+    } catch (final HeadlessException e) {
+      err.println("Error: --gui needs a screen, and none is available.");
+      return EXIT_READ_ERROR;
+    }
+    return EXIT_OK;
+  }
+
+  /**
+   * Builds the service the console or the window gets its assignments
+   * from.
    *
    * @param options The parsed arguments.
    * @param transports Gives the HTTP transport of the REST service.
@@ -187,16 +243,21 @@ public final class Main {
     /** True if the simulated service is used instead of the REST one. */
     private final boolean mock;
 
+    /** True if the dialogue runs in a window instead of the console. */
+    private final boolean gui;
+
     private CommandLineOptions(final int floor, final String hostName,
                                final int portNumber, final int floors,
                                final int elevators,
-                               final boolean useMock) {
+                               final boolean useMock,
+                               final boolean useGui) {
       this.installationFloor = floor;
       this.host = hostName;
       this.port = portNumber;
       this.floorCount = floors;
       this.elevatorCount = elevators;
       this.mock = useMock;
+      this.gui = useGui;
     }
 
     /**
@@ -213,6 +274,7 @@ public final class Main {
       int floors = DEFAULT_FLOOR_COUNT;
       int elevators = DEFAULT_ELEVATOR_COUNT;
       boolean useMock = false;
+      boolean useGui = false;
 
       for (int i = 0; i < args.length; i++) {
         final String arg = args[i];
@@ -239,6 +301,9 @@ public final class Main {
           case "--mock":
             useMock = true;
             break;
+          case "--gui":
+            useGui = true;
+            break;
           default:
             throw new IllegalArgumentException(
                 "Unknown argument: " + arg);
@@ -248,7 +313,7 @@ public final class Main {
       final int resolvedFloor =
           (floor == null) ? DEFAULT_INSTALLATION_FLOOR : floor;
       return new CommandLineOptions(resolvedFloor, hostName, portNumber,
-          floors, elevators, useMock);
+          floors, elevators, useMock, useGui);
     }
 
     private static String nextValue(final String[] args,
@@ -298,7 +363,7 @@ public final class Main {
      */
     static String usage() {
       return "Usage: elevator-ui [--floor N] [--host H] [--port P] "
-          + "[--floors C] [--elevators K] [--mock]";
+          + "[--floors C] [--elevators K] [--gui] [--mock]";
     }
 
     int getInstallationFloor() {
@@ -323,6 +388,10 @@ public final class Main {
 
     boolean isMock() {
       return mock;
+    }
+
+    boolean isGui() {
+      return gui;
     }
   }
 }
