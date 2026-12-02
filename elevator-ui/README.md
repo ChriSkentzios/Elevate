@@ -12,10 +12,10 @@ the interface shows the identifier letter of the elevator assigned to them
 
 Assignments come from the central control system over REST
 (`RestAssignmentService`). The REST contract (see [below](#rest-contract))
-is a **proposal not yet confirmed** by the central system, and the client
-has **not yet been tried against the central system's real server**, which
-is still unfinished. Until it runs, start the interface with `--mock` to
-use the simulated service (`MockAssignmentService`).
+follows the team's REST interface and the central system's draft server,
+but the client has **not yet been tried against that server**, which is
+still unfinished. Until it runs, start the interface with `--mock` to use
+the simulated service (`MockAssignmentService`).
 
 The console and the window talk only to the `AssignmentService`
 interface and know nothing about HTTP: only `Main` chooses which service
@@ -173,22 +173,30 @@ code 2.
 
 ## REST contract
 
-Proposal, **not yet confirmed by the central system**. Every value below
-is a constant at the top of `RestAssignmentService`, so a change is made
-in that one place.
+The paths and the field names are those of the team's REST interface and
+of the central system's draft server (`CentralCostRestServer.java`). A
+change to them must be made in both. Every value below is a constant at
+the top of `RestAssignmentService`, so on the client's side a change is
+made in that one place.
 
-All paths start with `/api`. Bodies are JSON in UTF-8. Default port 8080.
+Bodies are JSON in UTF-8. Default port 8080.
 
-**Request an elevator** — `POST /api/requests`
+**Request an elevator** — `POST /requests`
 
 ```
-request:  {"from": 0, "to": 2}
+request:  {"startFloor": 0, "destinationFloor": 2}
 200:      {"requestId": "R-000001", "status": "ASSIGNED", "elevator": "A"}
      or   {"requestId": "R-000002", "status": "WAITING",  "elevator": null}
 400:      {"error": "<reason>"}          (e.g. a floor that does not exist)
 ```
 
-**Status of a request** — `GET /api/requests/{id}`
+`requestId` is text (`"R-000001"`) or a non-negative integer (`1`). An
+integer is kept as its digits, so `1` becomes the code `"1"`, and a
+status check for it asks `GET /requests/1`. A number with a fraction
+or an exponent (`1.5`, `1.0`, `1e3`) is not a request code, even when its
+value is whole.
+
+**Status of a request** — `GET /requests/{id}`
 
 ```
 200:      same body as above
@@ -206,8 +214,9 @@ How the client treats each answer:
 | 404 on a status check | "The elevator system does not know this request." |
 | no connection, time limit, any other status (404 on a request, 5xx, ...), or a body that cannot be read | "The elevator system is not responding. Please try again." |
 
-"Cannot be read" covers broken JSON, a missing or non-string `requestId`
-or `status`, an unknown status, `ASSIGNED` without an elevator, and a
+"Cannot be read" covers broken JSON, a `requestId` that is missing or is
+neither text nor a non-negative integer, a missing or non-string
+`status`, an unknown status, `ASSIGNED` without an elevator, and a
 status answer about another request id. A 400 is always a refusal, even
 without a readable reason, because trying again would not help. Fields the
 client does not know are ignored. The request id is percent-encoded in the
@@ -215,11 +224,12 @@ path. The JSON is read by a small parser of our own (`FlatJsonParser`),
 which accepts a flat object only, so the program needs no library.
 
 Note: the draft server in `CentralCostRestServer.java` (central system,
-work in progress) does not follow this proposal yet: its POST answers
-`{"assignedElevator": "A"}` and its status answer has a numeric
-`requestId` and the status `PENDING`. Against it, every request would
-show "not responding". One of the two must change once the contract is
-agreed.
+work in progress) uses the same path and floor fields, and answers with
+the same fields and statuses as above, with a numeric `requestId`, which
+the client accepts. It does not compile yet, so the two have not been
+tried together. It also takes floor 1 and floor 3 when `startFloor` or
+`destinationFloor` is missing, instead of answering 400: a mistake in a
+field name would then go unnoticed.
 
 ## Example session
 

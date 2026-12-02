@@ -1,6 +1,7 @@
 package elevators.ui;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -13,12 +14,16 @@ import java.util.regex.Pattern;
  * Gets elevator assignments from the central control system over its
  * REST interface.
  *
- * <p>A request is sent as {@code POST /api/requests} with the two floors,
- * and the status of a waiting request is asked with
- * {@code GET /api/requests/{id}}. Both answer with the request code, its
- * status and, once assigned, the elevator letter. Every value of this
- * contract is kept in the constants at the top of this class, because the
- * central system has not confirmed it yet.
+ * <p>A request is sent as {@code POST /requests} with the two floors,
+ * {@code startFloor} and {@code destinationFloor}, and the status of a
+ * waiting request is asked with {@code GET /requests/{id}}. Both answer
+ * with the request code, its status and, once assigned, the elevator
+ * letter. The request code may be text or a non-negative integer; an
+ * integer is kept as its digits, so 1 becomes "1" for the rest of the
+ * program. The paths and field names are those of the team's REST
+ * interface and of the central system's draft server. Every value of this
+ * contract is kept in the constants at the top of this class, so a change
+ * to it is made in one place.
  *
  * <p>A failure of the central system, whatever it is, becomes a
  * {@link ServiceUnavailableException}: no connection, no answer within the
@@ -34,18 +39,21 @@ import java.util.regex.Pattern;
 public final class RestAssignmentService implements AssignmentService {
 
   // ---- The REST contract with the central system --------------------
-  // A proposal not yet confirmed by the central system: change it here.
+  // The same as in the central system's server: change both together.
 
   /** Path of the requests; a request's status is one level below it. */
-  private static final String REQUESTS_PATH = "/api/requests";
+  private static final String REQUESTS_PATH = "/requests";
 
   /** In the request body: the floor the user is on. */
-  private static final String FIELD_FROM = "from";
+  private static final String FIELD_START_FLOOR = "startFloor";
 
   /** In the request body: the floor the user wants to reach. */
-  private static final String FIELD_TO = "to";
+  private static final String FIELD_DESTINATION_FLOOR = "destinationFloor";
 
-  /** In an answer: the code of the request. */
+  /**
+   * In an answer: the code of the request, as text or as a non-negative
+   * integer. An integer is kept as its digits, e.g. 1 becomes "1".
+   */
   private static final String FIELD_REQUEST_ID = "requestId";
 
   /** In an answer: {@link #STATUS_ASSIGNED} or {@link #STATUS_WAITING}. */
@@ -99,7 +107,7 @@ public final class RestAssignmentService implements AssignmentService {
   private static final String GENERAL_REFUSAL_MESSAGE =
       "The elevator system refused this request.";
 
-  /** The address of the requests, e.g. http://localhost:8080/api/requests. */
+  /** The address of the requests, e.g. http://localhost:8080/requests. */
   private final URI requestsUri;
 
   private final HttpTransport transport;
@@ -140,8 +148,10 @@ public final class RestAssignmentService implements AssignmentService {
     }
     // The field names need no escaping and Java writes an int with ASCII
     // digits whatever the machine's language, so plain text is enough.
-    final String body = "{\"" + FIELD_FROM + "\":" + request.getOriginFloor()
-        + ",\"" + FIELD_TO + "\":" + request.getDestinationFloor() + "}";
+    final String body = "{\"" + FIELD_START_FLOOR + "\":"
+        + request.getOriginFloor()
+        + ",\"" + FIELD_DESTINATION_FLOOR + "\":"
+        + request.getDestinationFloor() + "}";
     final HttpTransport.Reply reply =
         exchange(() -> transport.post(requestsUri, body));
     if (reply.statusCode() == HTTP_BAD_REQUEST) {
@@ -156,7 +166,8 @@ public final class RestAssignmentService implements AssignmentService {
   /**
    * Asks the central system where a request stands.
    *
-   * @param requestId The code returned by {@link #requestElevator}.
+   * @param requestId The code returned by {@link #requestElevator}; for a
+   *     numeric code, its digits, e.g. "1".
    * @return The request's current status and, once assigned, its
    *     elevator.
    * @throws ServiceUnavailableException If the central system cannot be
@@ -232,7 +243,7 @@ public final class RestAssignmentService implements AssignmentService {
           throws ServiceUnavailableException {
     try {
       final Map<String, Object> answer = FlatJsonParser.parse(body);
-      final String requestId = requiredText(answer, FIELD_REQUEST_ID);
+      final String requestId = requiredRequestId(answer);
       final String status = requiredText(answer, FIELD_STATUS);
       if (STATUS_ASSIGNED.equals(status)) {
         return AssignmentResult.assigned(
@@ -277,6 +288,33 @@ public final class RestAssignmentService implements AssignmentService {
     }
     throw new ParseException(
         "\"" + name + "\" is missing or is not a non-blank string.", 0);
+  }
+
+  /**
+   * Returns the request code of an answer: a non-blank string as it is,
+   * or a non-negative integer as its digits, e.g. "1".
+   *
+   * <p>A number with a fraction or an exponent (1.5, 1.0, 1e3) is not
+   * accepted, even when its value is whole: the central system writes a
+   * code with plain digits.
+   *
+   * @throws ParseException If the code is missing, null, blank, negative,
+   *     not whole, or neither a string nor a number.
+   */
+  private static String requiredRequestId(final Map<String, Object> answer)
+          throws ParseException {
+    final Object value = answer.get(FIELD_REQUEST_ID);
+    if (value instanceof String text && !text.isBlank()) {
+      return text;
+    }
+    // FlatJsonParser keeps a number as written, so plain digits have
+    // scale 0, and 1.0 or 1e3 do not.
+    if (value instanceof BigDecimal number
+        && number.scale() == 0 && number.signum() >= 0) {
+      return number.toPlainString();
+    }
+    throw new ParseException("\"" + FIELD_REQUEST_ID + "\" is missing or is"
+        + " not a non-blank string or a non-negative integer.", 0);
   }
 
   private static ServiceUnavailableException unreadable(

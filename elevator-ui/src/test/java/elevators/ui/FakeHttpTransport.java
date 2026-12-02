@@ -77,7 +77,8 @@ final class FakeHttpTransport implements HttpTransport {
 
   /**
    * Returns the calls made so far, in order, e.g.
-   * {@code POST http://localhost:8080/api/requests {"from":0,"to":2}}.
+   * {@code POST http://localhost:8080/requests
+   * {"startFloor":0,"destinationFloor":2}}.
    *
    * @return A copy of the recorded calls.
    */
