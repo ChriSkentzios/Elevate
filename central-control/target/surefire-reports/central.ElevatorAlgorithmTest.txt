@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: central.ElevatorAlgorithmTest
--------------------------------------------------------------------------------
-Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.202 s -- in central.ElevatorAlgorithmTest

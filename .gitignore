@@ -1,1 +1,10 @@
 .DS_Store
+
+# Build output of Maven and of the IDE: made again by every build, so
+# it is never committed.
+target/
+*.class
+
+# Settings of each person's editor.
+.idea/
+.vscode/

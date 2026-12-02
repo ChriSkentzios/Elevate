@@ -1,9 +1,0 @@
-central\WaitingQueue$Request.class
-central\ElevatorAlgorithm.class
-central\ElevatorAlgorithm$Assignment.class
-central\WaitingQueue.class
-central\ElevatorAlgorithm$Elevator.class
-central\ElevatorAlgorithm$Elevator$ElevatorStatus.class
-central\ElevatorAlgorithm$Assignment$RequestStatus.class
-central\ElevatorAvailability.class
-central\ElevatorAlgorithm$Elevator$Direction.class

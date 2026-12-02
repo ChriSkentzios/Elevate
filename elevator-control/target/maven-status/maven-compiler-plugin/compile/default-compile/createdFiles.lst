@@ -1,7 +1,0 @@
-control/ElevatorRoute.class
-control/Elevator.class
-control/Path.class
-control/Elevator$DoorState.class
-control/Elevator$ElevatorStatus.class
-control/Elevator$Direction.class
-control/Stop.class
