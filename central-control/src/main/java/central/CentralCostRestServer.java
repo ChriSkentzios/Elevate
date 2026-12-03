@@ -46,8 +46,9 @@ public class CentralCostRestServer {
 
         String toJson() {
             String elevatorJson = (elevator == null) ? "null" : "\"" + elevator + "\"";
+            // Το id στέλνεται ως κείμενο ("1"), όπως το χρησιμοποιούν όλα τα υποσυστήματα.
             return "{"
-                    + "\"requestId\": " + requestId + ", "
+                    + "\"requestId\": \"" + requestId + "\", "
                     + "\"status\": \"" + status + "\", "
                     + "\"elevator\": " + elevatorJson
                     + "}";
