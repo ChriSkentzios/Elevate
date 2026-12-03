@@ -1,3 +1,5 @@
+package central;
+
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpExchange;
@@ -67,13 +69,13 @@ public class CentralCostRestServer {
                 int startFloor = extractIntOrDefault(body, "startFloor", 1);
                 int destinationFloor = extractIntOrDefault(body, "destinationFloor", 3);
 
-                boolean added = WaitingQueue.addRequest(startFloor, destinationFloor);
+                int requestId = requestIdCounter.getAndIncrement();
+                boolean added = WaitingQueue.addRequest(startFloor, destinationFloor, requestId) != null;
                 if (!added) {
                     exchange.sendResponseHeaders(400, -1);
                     return;
                 }
 
-                int requestId = requestIdCounter.getAndIncrement();
                 boolean elevator0Free = ElevatorAvailability.getAvailability(0);
                 boolean elevator1Free = ElevatorAvailability.getAvailability(1);
 
