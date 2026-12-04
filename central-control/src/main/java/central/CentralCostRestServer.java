@@ -67,13 +67,21 @@ public class CentralCostRestServer {
 
             if ("POST".equals(method)) {
                 String body = readBody(exchange);
-                int startFloor = extractIntOrDefault(body, "startFloor", 1);
-                int destinationFloor = extractIntOrDefault(body, "destinationFloor", 3);
+                Integer startFloor = extractInt(body, "startFloor");
+                Integer destinationFloor = extractInt(body, "destinationFloor");
+
+                // Λάθος αίτημα: 400 με τον λόγο, πριν πάρει id ή μπει στην ουρά.
+                String error = validateFloors(startFloor, destinationFloor);
+                if (error != null) {
+                    sendError(exchange, 400, error);
+                    return;
+                }
 
                 int requestId = requestIdCounter.getAndIncrement();
                 boolean added = WaitingQueue.addRequest(startFloor, destinationFloor, requestId) != null;
                 if (!added) {
-                    exchange.sendResponseHeaders(400, -1);
+                    // Γεμάτη ουρά: προσωρινό πρόβλημα του συστήματος, όχι λάθος του χρήστη.
+                    sendError(exchange, 503, "The waiting queue is full.");
                     return;
                 }
 
@@ -92,7 +100,14 @@ public class CentralCostRestServer {
 
             } else if ("GET".equals(method)) {
                 if (path.matches("^/requests/\\d+$")) {
-                    int id = Integer.parseInt(path.substring(path.lastIndexOf('/') + 1));
+                    int id;
+                    try {
+                        id = Integer.parseInt(path.substring(path.lastIndexOf('/') + 1));
+                    } catch (NumberFormatException e) {
+                        // Αριθμός που δεν χωρά σε int: τέτοιο αίτημα δεν υπάρχει.
+                        exchange.sendResponseHeaders(404, -1);
+                        return;
+                    }
                     RequestRecord record = requestsStore.get(id);
                     if (record == null) {
                         exchange.sendResponseHeaders(404, -1);
@@ -168,16 +183,51 @@ public class CentralCostRestServer {
         }
     }
 
-    private static int extractIntOrDefault(String json, String key, int defaultValue) {
+    // Διαβάζει έναν ακέραιο από το JSON. Επιστρέφει null αν το πεδίο λείπει,
+    // δεν είναι ακέραιος (π.χ. "2" ή 2.5) ή δεν χωρά σε int.
+    static Integer extractInt(String json, String key) {
         if (json == null || json.isEmpty()) {
-            return defaultValue;
+            return null;
         }
-        String pattern = "\"" + key + "\"\\s*:\\s*(-?\\d+)";
+        String pattern = "\"" + key + "\"\\s*:\\s*(-?\\d+)(?![\\d.eE])";
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(pattern).matcher(json);
-        if (matcher.find()) {
-            return Integer.parseInt(matcher.group(1));
+        if (!matcher.find()) {
+            return null;
         }
-        return defaultValue;
+        try {
+            return Integer.parseInt(matcher.group(1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    // Ελέγχει τους ορόφους ενός νέου αιτήματος. Επιστρέφει τον λόγο της
+    // άρνησης, για τον χρήστη, ή null αν το αίτημα είναι σωστό.
+    // Το πάνω όριο ορόφων δεν ελέγχεται ακόμα: εξαρτάται από το πόσους
+    // ορόφους έχει το κτίριο, που δεν έχει αποφασιστεί πού ορίζεται.
+    static String validateFloors(Integer startFloor, Integer destinationFloor) {
+        if (startFloor == null) {
+            return "startFloor is missing or is not a whole number.";
+        }
+        if (destinationFloor == null) {
+            return "destinationFloor is missing or is not a whole number.";
+        }
+        if (startFloor < 0) {
+            return "Floor " + startFloor + " does not exist.";
+        }
+        if (destinationFloor < 0) {
+            return "Floor " + destinationFloor + " does not exist.";
+        }
+        if (startFloor.equals(destinationFloor)) {
+            return "Start floor and destination floor must differ.";
+        }
+        return null;
+    }
+
+    // Στέλνει σφάλμα με σώμα {"error": "..."}. Τα μηνύματα δεν περιέχουν
+    // εισαγωγικά, οπότε δεν χρειάζονται escaping.
+    private static void sendError(HttpExchange exchange, int statusCode, String message) throws IOException {
+        sendJsonResponse(exchange, statusCode, "{\"error\": \"" + message + "\"}");
     }
 
     private static void sendJsonResponse(HttpExchange exchange, int statusCode, String json) throws IOException {
