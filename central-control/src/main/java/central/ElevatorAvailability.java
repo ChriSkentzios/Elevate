@@ -2,22 +2,34 @@ package central;
 
 public class ElevatorAvailability {
 
-    private static final int ELEVATOR_COUNT = 2;
     private static final int CAPACITY = 12;
 
-    private static final int[] people = new int[ELEVATOR_COUNT]; //δημιουργία πίνακα ατόμων ανά ασανσέρ
+    private static int[] people; //πίνακας ατόμων ανά ασανσέρ
 
-    private static final boolean[] available = new boolean[ELEVATOR_COUNT]; //δημιουργία λογικού πίνακα χωρητικότητας
+    private static boolean[] available; //λογικός πίνακας χωρητικότητας
 
-    static {// αρχικοποίηση πινάκων
-        for (int i = 0; i < ELEVATOR_COUNT; i++) {
+    static {// αρχικοποίηση πινάκων, με την προεπιλογή των 2 ανελκυστήρων
+        configure(ElevatorAlgorithm.DEFAULT_ELEVATOR_COUNT);
+    }
+
+    // Ορίζει πόσοι είναι οι ανελκυστήρες: όλοι άδειοι και διαθέσιμοι.
+    public static synchronized void configure(int elevatorCount) {
+        if (elevatorCount < ElevatorAlgorithm.MIN_ELEVATORS
+                || elevatorCount > ElevatorAlgorithm.MAX_ELEVATORS) {
+            throw new IllegalArgumentException("Invalid elevator count");
+        }
+
+        people = new int[elevatorCount];
+        available = new boolean[elevatorCount];
+
+        for (int i = 0; i < elevatorCount; i++) {
             people[i] = 0;
             available[i] = true;
         }
     }
 
     private static void validateElevator(int elevator) {
-        if (elevator < 0 || elevator >= ELEVATOR_COUNT) {
+        if (elevator < 0 || elevator >= people.length) {
         throw new IllegalArgumentException("Invalid elevator index");
         }
     }

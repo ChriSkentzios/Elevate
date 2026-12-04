@@ -23,6 +23,27 @@ class ElevatorAlgorithmTest {
     }
 
     @Test
+    void shouldAcceptLargestBuilding() {
+
+        ElevatorAlgorithm building = new ElevatorAlgorithm(20, 200);
+
+        assertEquals(20, building.getElevatorCount());
+        assertEquals(200, building.getFloorCount());
+        assertDoesNotThrow(() -> building.updateElevatorState(19, 199,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE));
+    }
+
+    @Test
+    void shouldRejectBuildingOutsideLimits() {
+
+        assertThrows(IllegalArgumentException.class, () -> new ElevatorAlgorithm(1, 3));
+        assertThrows(IllegalArgumentException.class, () -> new ElevatorAlgorithm(21, 3));
+        assertThrows(IllegalArgumentException.class, () -> new ElevatorAlgorithm(2, 2));
+        assertThrows(IllegalArgumentException.class, () -> new ElevatorAlgorithm(2, 201));
+    }
+
+    @Test
     void shouldServeWaitingRequestBeforeNewOne() {
 
         algorithm.updateElevatorState(0, 0,
