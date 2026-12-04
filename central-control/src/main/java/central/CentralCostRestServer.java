@@ -9,6 +9,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -18,7 +20,11 @@ public class CentralCostRestServer {
         int port = 8080;
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
 
-        server.createContext("/requests", new RequestsHandler());
+        // Ένα κοινό αντικείμενο για τα αιτήματα και τα γεγονότα των ανελκυστήρων.
+        RequestService service = new RequestService();
+
+        server.createContext("/requests", new RequestsHandler(service));
+        server.createContext("/events", new EventsHandler(service));
         server.createContext("/config", new ConfigHandler());
         server.createContext("/elevators", new ElevatorsHandler());
         server.createContext("/reset", new ResetHandler());
@@ -55,11 +61,112 @@ public class CentralCostRestServer {
         }
     }
 
-    // POST /requests, GET /requests, GET /requests/{id}
-    static class RequestsHandler implements HttpHandler {
+    // Τα αιτήματα και η ανάθεσή τους μέσω του αλγορίθμου, χωρίς HTTP, ώστε
+    // να ελέγχονται με tests. Ένα κοινό αντικείμενο για όλους τους handlers.
+    static class RequestService {
         private final ElevatorAlgorithm algorithm = new ElevatorAlgorithm();
         private final AtomicInteger requestIdCounter = new AtomicInteger(1);
         private final Map<Integer, RequestRecord> requestsStore = new ConcurrentHashMap<>();
+
+        RequestService() {
+            // Μέχρι να στέλνει ο έλεγχος ανελκυστήρα την πραγματική του
+            // κατάσταση, κάθε ανελκυστήρας θεωρείται ακίνητος στον όροφο 0,
+            // όπως ξεκινά. Χωρίς αυτό ο αλγόριθμος δεν τους επιλέγει ποτέ.
+            for (int i = 0; i < algorithm.getElevatorCount(); i++) {
+                applyAssignments(algorithm.updateElevatorState(i, 0,
+                        ElevatorAlgorithm.Elevator.Direction.IDLE,
+                        ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE));
+            }
+        }
+
+        int getFloorCount() {
+            return algorithm.getFloorCount();
+        }
+
+        // Νέο αίτημα: ASSIGNED με το γράμμα του ανελκυστήρα αν βρέθηκε,
+        // αλλιώς WAITING. IllegalStateException αν η ουρά είναι γεμάτη.
+        synchronized RequestRecord newRequest(int startFloor, int destinationFloor) {
+            int requestId = requestIdCounter.getAndIncrement();
+            List<ElevatorAlgorithm.Assignment> assignments =
+                    algorithm.requestElevator(startFloor, destinationFloor, requestId);
+
+            RequestRecord record = new RequestRecord(requestId, startFloor, destinationFloor, "WAITING", null);
+            requestsStore.put(requestId, record);
+
+            // Μπορεί να περιέχει και αιτήματα που περίμεναν πριν από αυτό.
+            applyAssignments(assignments);
+            return record;
+        }
+
+        synchronized RequestRecord get(int requestId) {
+            return requestsStore.get(requestId);
+        }
+
+        // Το JSON ενός αιτήματος, ή null αν δεν υπάρχει.
+        synchronized String requestJson(int requestId) {
+            RequestRecord record = requestsStore.get(requestId);
+            return (record == null) ? null : record.toJson();
+        }
+
+        synchronized String allRequestsJson() {
+            List<String> items = new ArrayList<>();
+            for (RequestRecord record : requestsStore.values()) {
+                items.add(record.toJson());
+            }
+            return "[" + String.join(", ", items) + "]";
+        }
+
+        // Γεγονός από ανελκυστήρα. Επιστρέφει τον λόγο της άρνησης, ή null.
+        synchronized String handleEvent(String elevatorName, String event) {
+            int elevator = elevatorIndex(elevatorName);
+            if (elevator < 0) {
+                return "Unknown elevator.";
+            }
+            if ("DROPPED_OFF".equals(event)) {
+                // Ο επιβάτης βγήκε: ελευθερώνεται μία θέση και ο αλγόριθμος
+                // αναθέτει, με τη σειρά, όσα αιτήματα περιμένουν.
+                applyAssignments(algorithm.passengerExited(elevator));
+                return null;
+            }
+            if ("PICKED_UP".equals(event) || "IDLE".equals(event)) {
+                // Γίνονται δεκτά· δεν αλλάζουν ακόμα τίποτα στην ανάθεση.
+                return null;
+            }
+            return "Unknown event.";
+        }
+
+        // Γράμμα -> θέση (A -> 0, B -> 1, ...), ή -1 αν δεν υπάρχει.
+        private int elevatorIndex(String elevatorName) {
+            if (elevatorName == null || elevatorName.length() != 1) {
+                return -1;
+            }
+            int index = elevatorName.charAt(0) - 'A';
+            return (index >= 0 && index < algorithm.getElevatorCount()) ? index : -1;
+        }
+
+        // Θέση -> γράμμα (0 -> A, 1 -> B, ...).
+        static String elevatorName(int index) {
+            return String.valueOf((char) ('A' + index));
+        }
+
+        private void applyAssignments(List<ElevatorAlgorithm.Assignment> assignments) {
+            for (ElevatorAlgorithm.Assignment assignment : assignments) {
+                RequestRecord record = requestsStore.get(assignment.getRequestId());
+                if (record != null) {
+                    record.status = "ASSIGNED";
+                    record.elevator = elevatorName(assignment.getElevator());
+                }
+            }
+        }
+    }
+
+    // POST /requests, GET /requests, GET /requests/{id}
+    static class RequestsHandler implements HttpHandler {
+        private final RequestService service;
+
+        RequestsHandler(RequestService service) {
+            this.service = service;
+        }
 
         public void handle(HttpExchange exchange) throws IOException {
             String method = exchange.getRequestMethod();
@@ -71,32 +178,23 @@ public class CentralCostRestServer {
                 Integer destinationFloor = extractInt(body, "destinationFloor");
 
                 // Λάθος αίτημα: 400 με τον λόγο, πριν πάρει id ή μπει στην ουρά.
-                String error = validateFloors(startFloor, destinationFloor);
+                String error = validateFloors(startFloor, destinationFloor, service.getFloorCount());
                 if (error != null) {
                     sendError(exchange, 400, error);
                     return;
                 }
 
-                int requestId = requestIdCounter.getAndIncrement();
-                boolean added = WaitingQueue.addRequest(startFloor, destinationFloor, requestId) != null;
-                if (!added) {
+                // Η ανάθεση γίνεται από τον αλγόριθμο του κεντρικού.
+                RequestRecord record;
+                try {
+                    record = service.newRequest(startFloor, destinationFloor);
+                } catch (IllegalStateException e) {
                     // Γεμάτη ουρά: προσωρινό πρόβλημα του συστήματος, όχι λάθος του χρήστη.
                     sendError(exchange, 503, "The waiting queue is full.");
                     return;
                 }
 
-                boolean elevator0Free = ElevatorAvailability.getAvailability(0);
-                boolean elevator1Free = ElevatorAvailability.getAvailability(1);
-
-                // Παράδειγμα λογικής: αν υπάρχει διαθέσιμος ανελκυστήρας -> ASSIGNED, αλλιώς WAITING
-                boolean hasFreeElevator = elevator0Free || elevator1Free;
-                String status = hasFreeElevator ? "ASSIGNED" : "WAITING";
-                String assignedElevator = hasFreeElevator ? "A" : null;
-
-                RequestRecord record = new RequestRecord(requestId, startFloor, destinationFloor, status, assignedElevator);
-                requestsStore.put(requestId, record);
-
-                sendJsonResponse(exchange, 200, record.toJson());
+                sendJsonResponse(exchange, 200, service.requestJson(record.requestId));
 
             } else if ("GET".equals(method)) {
                 if (path.matches("^/requests/\\d+$")) {
@@ -108,26 +206,46 @@ public class CentralCostRestServer {
                         exchange.sendResponseHeaders(404, -1);
                         return;
                     }
-                    RequestRecord record = requestsStore.get(id);
-                    if (record == null) {
+                    String json = service.requestJson(id);
+                    if (json == null) {
                         exchange.sendResponseHeaders(404, -1);
                         return;
                     }
-                    sendJsonResponse(exchange, 200, record.toJson());
+                    sendJsonResponse(exchange, 200, json);
                 } else {
-                    StringBuilder sb = new StringBuilder("[");
-                    boolean first = true;
-                    for (RequestRecord r : requestsStore.values()) {
-                        if (!first) sb.append(", ");
-                        sb.append(r.toJson());
-                        first = false;
-                    }
-                    sb.append("]");
-                    sendJsonResponse(exchange, 200, sb.toString());
+                    sendJsonResponse(exchange, 200, service.allRequestsJson());
                 }
             } else {
                 exchange.sendResponseHeaders(405, -1);
             }
+        }
+    }
+
+    // POST /events: γεγονότα από τους ανελκυστήρες, π.χ.
+    // {"elevator": "A", "event": "DROPPED_OFF", "requestId": "1"}.
+    // Ακολουθεί την πρόταση της σύμβασης REST (docs/rest-api.md, ενότητα 6).
+    static class EventsHandler implements HttpHandler {
+        private final RequestService service;
+
+        EventsHandler(RequestService service) {
+            this.service = service;
+        }
+
+        public void handle(HttpExchange exchange) throws IOException {
+            if (!"POST".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(405, -1);
+                return;
+            }
+
+            String body = readBody(exchange);
+            String error = service.handleEvent(
+                    extractString(body, "elevator"), extractString(body, "event"));
+            if (error != null) {
+                sendError(exchange, 400, error);
+                return;
+            }
+
+            exchange.sendResponseHeaders(200, -1);
         }
     }
 
@@ -201,11 +319,20 @@ public class CentralCostRestServer {
         }
     }
 
-    // Ελέγχει τους ορόφους ενός νέου αιτήματος. Επιστρέφει τον λόγο της
-    // άρνησης, για τον χρήστη, ή null αν το αίτημα είναι σωστό.
-    // Το πάνω όριο ορόφων δεν ελέγχεται ακόμα: εξαρτάται από το πόσους
-    // ορόφους έχει το κτίριο, που δεν έχει αποφασιστεί πού ορίζεται.
-    static String validateFloors(Integer startFloor, Integer destinationFloor) {
+    // Διαβάζει ένα πεδίο κειμένου από το JSON, ή null αν λείπει ή δεν είναι κείμενο.
+    static String extractString(String json, String key) {
+        if (json == null || json.isEmpty()) {
+            return null;
+        }
+        String pattern = "\"" + key + "\"\\s*:\\s*\"([^\"]*)\"";
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(pattern).matcher(json);
+        return matcher.find() ? matcher.group(1) : null;
+    }
+
+    // Ελέγχει τους ορόφους ενός νέου αιτήματος, για κτίριο με floorCount
+    // ορόφους (0 έως floorCount - 1). Επιστρέφει τον λόγο της άρνησης, για
+    // τον χρήστη, ή null αν το αίτημα είναι σωστό.
+    static String validateFloors(Integer startFloor, Integer destinationFloor, int floorCount) {
         if (startFloor == null) {
             return "startFloor is missing or is not a whole number.";
         }
@@ -216,6 +343,12 @@ public class CentralCostRestServer {
             return "Floor " + startFloor + " does not exist.";
         }
         if (destinationFloor < 0) {
+            return "Floor " + destinationFloor + " does not exist.";
+        }
+        if (startFloor >= floorCount) {
+            return "Floor " + startFloor + " does not exist.";
+        }
+        if (destinationFloor >= floorCount) {
             return "Floor " + destinationFloor + " does not exist.";
         }
         if (startFloor.equals(destinationFloor)) {

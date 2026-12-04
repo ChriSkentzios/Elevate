@@ -34,6 +34,15 @@ public class ElevatorAlgorithm {
     public ElevatorAlgorithm() {
     }
 
+    // Πόσοι ανελκυστήρες και πόσοι όροφοι (0 έως FLOOR_COUNT - 1).
+    public int getElevatorCount() {
+        return ELEVATOR_COUNT;
+    }
+
+    public int getFloorCount() {
+        return FLOOR_COUNT;
+    }
+
     public static class Assignment {
         private final int elevator;
         private final int startfloor;
@@ -89,7 +98,9 @@ public class ElevatorAlgorithm {
 
         List<Assignment> assignments = new ArrayList<>();
 
-        // σειρά FIFO για ουρά
+        // σειρά FIFO για ουρά: αν περιμένουν ήδη αιτήματα, το νέο μπαίνει
+        // στο τέλος της ουράς και εξυπηρετείται με τη σειρά του, όχι πριν
+        // από αυτά. Επιστρέφονται οι αναθέσεις όσων εξυπηρετήθηκαν τώρα.
         if (!WaitingQueue.EmptyQueue()) {
 
             WaitingQueue.Request request = WaitingQueue.addRequest(userFloor, destfloor, id);
@@ -97,6 +108,8 @@ public class ElevatorAlgorithm {
             if (request == null) {
             throw new IllegalStateException("Waiting queue is full");
             }
+
+            return processWaitingQueue();
         }
 
         int selectedElevator = findBestElevator(userFloor);
