@@ -1,15 +1,85 @@
 package control;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
 public class ElevatorRoute {
 
-    public static Elevator A = new Elevator("A", 0, 2, 12);
-    public static Elevator B = new Elevator("B", 0, 2, 12);
+    // Όρια του μαθήματος: 2 έως 20 ανελκυστήρες.
+    public static final int MIN_ELEVATOR_COUNT = 2;
+    public static final int MAX_ELEVATOR_COUNT = 20;
+
+    // Προεπιλογή, ίδια με πριν: A και B, όροφοι 0-2, χωρητικότητα 12.
+    public static final int DEFAULT_ELEVATOR_COUNT = 2;
+    public static final int DEFAULT_MIN_FLOOR = 0;
+    public static final int DEFAULT_MAX_FLOOR = 2;
+    public static final int DEFAULT_CAPACITY = 12;
+
+    // Οι ανελκυστήρες, με κλειδί το γράμμα τους (A, B, C, ...).
+    private static final Map<String, Elevator> elevators = new LinkedHashMap<>();
+
+    static {
+        configure(DEFAULT_ELEVATOR_COUNT, DEFAULT_MIN_FLOOR,
+                DEFAULT_MAX_FLOOR, DEFAULT_CAPACITY);
+    }
 
     public static void main(String[] args) {
         System.out.println("Elevator control system started.");
 
-        showStatus(A);
-        showStatus(B);
+        for (Elevator elevator : getElevators()) {
+            showStatus(elevator);
+        }
+    }
+
+    // Φτιάχνει τους ανελκυστήρες A, B, C, ... με τις τιμές που δίνονται.
+    // Αντικαθιστά όσους υπήρχαν· αν μια τιμή είναι άκυρη, δεν αλλάζει τίποτα.
+    public static synchronized void configure(
+            int elevatorCount,
+            int minFloor,
+            int maxFloor,
+            int capacity) {
+
+        if (elevatorCount < MIN_ELEVATOR_COUNT
+                || elevatorCount > MAX_ELEVATOR_COUNT) {
+            throw new IllegalArgumentException(
+                    "Elevator count must be between "
+                            + MIN_ELEVATOR_COUNT + " and "
+                            + MAX_ELEVATOR_COUNT
+            );
+        }
+
+        Map<String, Elevator> created = new LinkedHashMap<>();
+
+        for (int i = 0; i < elevatorCount; i++) {
+            String name = String.valueOf((char) ('A' + i));
+            created.put(name,
+                    new Elevator(name, minFloor, maxFloor, capacity));
+        }
+
+        elevators.clear();
+        elevators.putAll(created);
+    }
+
+    // Επιστρέφει τον ανελκυστήρα με αυτό το γράμμα (πεζά ή κεφαλαία).
+    public static synchronized Elevator getElevator(String elevatorName) {
+        Elevator elevator = (elevatorName == null)
+                ? null
+                : elevators.get(elevatorName.toUpperCase(Locale.ROOT));
+
+        if (elevator == null) {
+            throw new IllegalArgumentException(
+                    "Unknown elevator: " + elevatorName
+            );
+        }
+
+        return elevator;
+    }
+
+    // Επιστρέφει όλους τους ανελκυστήρες, με τη σειρά των γραμμάτων.
+    public static synchronized List<Elevator> getElevators() {
+        return List.copyOf(elevators.values());
     }
 
     // Καταχωρίζει ένα νέο αίτημα στον επιλεγμένο ανελκυστήρα.
@@ -19,17 +89,7 @@ public class ElevatorRoute {
             int destFloor,
             String requestId) {
 
-        Elevator selectedElevator;
-
-        if ("A".equalsIgnoreCase(elevatorName)) {
-            selectedElevator = A;
-        } else if ("B".equalsIgnoreCase(elevatorName)) {
-            selectedElevator = B;
-        } else {
-            throw new IllegalArgumentException(
-                    "Unknown elevator: " + elevatorName
-            );
-        }
+        Elevator selectedElevator = getElevator(elevatorName);
 
         if (requestId == null || requestId.isBlank()) {
             throw new IllegalArgumentException(

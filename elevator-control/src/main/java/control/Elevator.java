@@ -48,9 +48,8 @@ public class Elevator {
     public Elevator(String elevatorName, int minFloor,
                     int maxFloor, int capacity) {
 
-        if (elevatorName == null
-                || (!elevatorName.equals("A")
-                && !elevatorName.equals("B"))) {
+        // Ένα κεφαλαίο γράμμα από A έως T: έως 20 ανελκυστήρες.
+        if (elevatorName == null || !elevatorName.matches("[A-T]")) {
             throw new IllegalArgumentException("Invalid elevator name");
         }
 
@@ -63,7 +62,8 @@ public class Elevator {
         }
 
         this.elevatorName = elevatorName;
-        this.elevatorId = elevatorName.equals("A") ? 0 : 1;
+        // Η θέση του γράμματος: A -> 0, B -> 1, ..., T -> 19.
+        this.elevatorId = elevatorName.charAt(0) - 'A';
 
         this.minFloor = minFloor;
         this.maxFloor = maxFloor;

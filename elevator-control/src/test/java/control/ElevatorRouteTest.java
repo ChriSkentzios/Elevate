@@ -3,35 +3,33 @@ package control;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ElevatorRouteTest {
 
     @BeforeEach
     void resetElevators() {
-        AReset();
-        BReset();
+        // Νέοι ανελκυστήρες A και B, όροφοι 0-2, χωρητικότητα 12.
+        ElevatorRoute.configure(2, 0, 2, 12);
     }
 
-    private void AReset() {
-        ElevatorRoute.A = new Elevator("A", 0, 2, 12);
-    }
-
-    private void BReset() {
-        ElevatorRoute.B = new Elevator("B", 0, 2, 12);
+    private Elevator elevator(String name) {
+        return ElevatorRoute.getElevator(name);
     }
 
     @Test
     void testAssignRouteToElevatorA() {
         ElevatorRoute.assignRoute("A", 0, 2, "R1");
 
-        assertEquals(2, ElevatorRoute.A.getStops().size());
+        assertEquals(2, elevator("A").getStops().size());
 
-        assertTrue(ElevatorRoute.A.getStops().stream()
+        assertTrue(elevator("A").getStops().stream()
                 .anyMatch(stop -> stop.getFloor() == 0
                         && stop.getPickUp().contains("R1")));
 
-        assertTrue(ElevatorRoute.A.getStops().stream()
+        assertTrue(elevator("A").getStops().stream()
                 .anyMatch(stop -> stop.getFloor() == 2
                         && stop.getDropOff().contains("R1")));
     }
@@ -40,13 +38,13 @@ class ElevatorRouteTest {
     void testAssignRouteToElevatorB() {
         ElevatorRoute.assignRoute("B", 1, 2, "R2");
 
-        assertEquals(2, ElevatorRoute.B.getStops().size());
+        assertEquals(2, elevator("B").getStops().size());
 
-        assertTrue(ElevatorRoute.B.getStops().stream()
+        assertTrue(elevator("B").getStops().stream()
                 .anyMatch(stop -> stop.getFloor() == 1
                         && stop.getPickUp().contains("R2")));
 
-        assertTrue(ElevatorRoute.B.getStops().stream()
+        assertTrue(elevator("B").getStops().stream()
                 .anyMatch(stop -> stop.getFloor() == 2
                         && stop.getDropOff().contains("R2")));
     }
@@ -55,7 +53,7 @@ class ElevatorRouteTest {
     void testElevatorNamesAreCaseInsensitive() {
         ElevatorRoute.assignRoute("a", 0, 1, "R3");
 
-        assertEquals(2, ElevatorRoute.A.getStops().size());
+        assertEquals(2, elevator("A").getStops().size());
     }
 
     @Test
@@ -112,6 +110,67 @@ class ElevatorRouteTest {
     @Test
     void testShowStatus() {
         assertDoesNotThrow(
-                () -> ElevatorRoute.showStatus(ElevatorRoute.A));
+                () -> ElevatorRoute.showStatus(elevator("A")));
+    }
+
+    // -------------------- CONFIGURATION --------------------
+
+    @Test
+    void testDefaultElevatorsAreAAndB() {
+        assertEquals(List.of("A", "B"), ElevatorRoute.getElevators()
+                .stream().map(Elevator::getElevatorName).toList());
+    }
+
+    @Test
+    void testConfigureFiveElevatorsWithTenFloors() {
+        ElevatorRoute.configure(5, 0, 9, 8);
+
+        assertEquals(List.of("A", "B", "C", "D", "E"),
+                ElevatorRoute.getElevators().stream()
+                        .map(Elevator::getElevatorName).toList());
+        assertEquals(9, elevator("E").getMaxFloor());
+        assertEquals(8, elevator("E").getCapacity());
+    }
+
+    @Test
+    void testAssignRouteToConfiguredElevator() {
+        ElevatorRoute.configure(5, 0, 9, 8);
+
+        ElevatorRoute.assignRoute("E", 0, 9, "R10");
+
+        assertEquals(2, elevator("E").getStops().size());
+    }
+
+    @Test
+    void testTwentyElevatorsEndAtT() {
+        ElevatorRoute.configure(20, 0, 2, 12);
+
+        assertEquals(20, ElevatorRoute.getElevators().size());
+        assertEquals(19, elevator("T").getElevatorId());
+    }
+
+    @Test
+    void testElevatorNotInConfigurationIsUnknown() {
+        ElevatorRoute.configure(3, 0, 2, 12);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> ElevatorRoute.assignRoute(
+                        "D", 0, 2, "R1"));
+    }
+
+    @Test
+    void testTooFewOrTooManyElevatorsAreRejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ElevatorRoute.configure(1, 0, 2, 12));
+        assertThrows(IllegalArgumentException.class,
+                () -> ElevatorRoute.configure(21, 0, 2, 12));
+    }
+
+    @Test
+    void testInvalidConfigurationKeepsTheElevators() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ElevatorRoute.configure(3, 5, 5, 12));
+
+        assertEquals(2, ElevatorRoute.getElevators().size());
     }
 }
