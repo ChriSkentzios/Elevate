@@ -18,8 +18,7 @@ public class ElevatorRestServer {
 
         Javalin app = Javalin.create(config -> {
 
-            // GET /status?elevator=A
-            // GET /status?elevator=B
+            // GET /status?elevator=A (οποιοδήποτε γράμμα από A έως T)
             config.routes.get("/status", ctx -> {
 
                 String elevatorName = ctx.queryParam("elevator");
@@ -33,12 +32,10 @@ public class ElevatorRestServer {
 
                 Elevator elevator;
 
-                if (elevatorName.equals("A")) {
-                    elevator = ElevatorRoute.A;
-                } else if (elevatorName.equals("B")) {
-                    elevator = ElevatorRoute.B;
-                } else {
-                    ctx.status(400).result("Invalid elevator. Use A or B.");
+                try {
+                    elevator = ElevatorRoute.getElevator(elevatorName);
+                } catch (IllegalArgumentException e) {
+                    ctx.status(400).result(e.getMessage());
                     return;
                 }
 
@@ -105,11 +102,8 @@ public class ElevatorRestServer {
                 String elevatorName = request.elevator.trim()
                         .toUpperCase(Locale.ROOT);
 
-                if (!elevatorName.equals("A") && !elevatorName.equals("B")) {
-                    ctx.status(400).result("Invalid elevator. Use A or B.");
-                    return;
-                }
-
+                // Άγνωστο γράμμα: το assignRoute πετά IllegalArgumentException,
+                // που γίνεται 400 παρακάτω.
                 try {
 
                     ElevatorRoute.assignRoute(
