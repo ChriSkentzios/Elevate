@@ -23,7 +23,17 @@ class ElevatorTest {
     @Test
     void testInvalidElevatorName() {
         assertThrows(IllegalArgumentException.class,
-                () -> new Elevator("C", 0, 2, 12));
+                () -> new Elevator("U", 0, 2, 12));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Elevator("a", 0, 2, 12));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Elevator("AB", 0, 2, 12));
+    }
+
+    @Test
+    void testElevatorIdFollowsTheLetter() {
+        assertEquals(2, new Elevator("C", 0, 2, 12).getElevatorId());
+        assertEquals(19, new Elevator("T", 0, 2, 12).getElevatorId());
     }
 
     @Test
