@@ -16,16 +16,30 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class CentralCostRestServer {
+
+    static final String USAGE = "Usage: java -jar central-control-1.0-SNAPSHOT.jar"
+            + " [--floors C] [--elevators K] [--port P]";
+
     public static void main(String[] args) throws IOException {
-        int port = 8080;
+        Options options;
+        try {
+            options = Options.parse(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.err.println(USAGE);
+            System.exit(2);
+            return;
+        }
+
+        int port = options.port;
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
 
         // Ένα κοινό αντικείμενο για τα αιτήματα και τα γεγονότα των ανελκυστήρων.
-        RequestService service = new RequestService();
+        RequestService service = new RequestService(options.elevators, options.floors);
 
         server.createContext("/requests", new RequestsHandler(service));
         server.createContext("/events", new EventsHandler(service));
-        server.createContext("/config", new ConfigHandler());
+        server.createContext("/config", new ConfigHandler(options.floors, options.elevators));
         server.createContext("/elevators", new ElevatorsHandler());
         server.createContext("/reset", new ResetHandler());
 
@@ -33,6 +47,73 @@ public class CentralCostRestServer {
         server.start();
 
         System.out.println("Το κεντρικό σύστημα (REST Server) ξεκίνησε επιτυχώς στην πόρτα " + port);
+        System.out.println("Floors 0-" + (options.floors - 1) + ", elevators A-"
+                + RequestService.elevatorName(options.elevators - 1) + ", port " + port + ".");
+    }
+
+    // Τα ορίσματα εκκίνησης, με τα ίδια ονόματα που έχει και η διεπαφή χρήστη.
+    static final class Options {
+        static final int DEFAULT_PORT = 8080;
+
+        final int floors;
+        final int elevators;
+        final int port;
+
+        private Options(int floors, int elevators, int port) {
+            this.floors = floors;
+            this.elevators = elevators;
+            this.port = port;
+        }
+
+        // IllegalArgumentException με το μήνυμα για τον χρήστη, αν κάτι είναι λάθος.
+        static Options parse(String[] args) {
+            int floors = ElevatorAlgorithm.DEFAULT_FLOOR_COUNT;
+            int elevators = ElevatorAlgorithm.DEFAULT_ELEVATOR_COUNT;
+            int port = DEFAULT_PORT;
+
+            for (int i = 0; i < args.length; i++) {
+                String arg = args[i];
+                switch (arg) {
+                    case "--floors":
+                        floors = rangedValue(arg, nextValue(args, ++i),
+                                ElevatorAlgorithm.MIN_FLOORS, ElevatorAlgorithm.MAX_FLOORS);
+                        break;
+                    case "--elevators":
+                        elevators = rangedValue(arg, nextValue(args, ++i),
+                                ElevatorAlgorithm.MIN_ELEVATORS, ElevatorAlgorithm.MAX_ELEVATORS);
+                        break;
+                    case "--port":
+                        port = rangedValue(arg, nextValue(args, ++i), 1, 65535);
+                        break;
+                    default:
+                        throw new IllegalArgumentException("Unknown argument: " + arg);
+                }
+            }
+
+            return new Options(floors, elevators, port);
+        }
+
+        private static String nextValue(String[] args, int index) {
+            if (index >= args.length) {
+                throw new IllegalArgumentException("Missing value after " + args[index - 1] + ".");
+            }
+            return args[index];
+        }
+
+        private static int rangedValue(String flag, String value, int min, int max) {
+            int number;
+            try {
+                number = Integer.parseInt(value);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(
+                        flag + " expects a whole number, got \"" + value + "\".");
+            }
+            if (number < min || number > max) {
+                throw new IllegalArgumentException(
+                        flag + " must be between " + min + " and " + max + ", got " + number + ".");
+            }
+            return number;
+        }
     }
 
     static class RequestRecord {
@@ -64,11 +145,21 @@ public class CentralCostRestServer {
     // Τα αιτήματα και η ανάθεσή τους μέσω του αλγορίθμου, χωρίς HTTP, ώστε
     // να ελέγχονται με tests. Ένα κοινό αντικείμενο για όλους τους handlers.
     static class RequestService {
-        private final ElevatorAlgorithm algorithm = new ElevatorAlgorithm();
+        private final ElevatorAlgorithm algorithm;
         private final AtomicInteger requestIdCounter = new AtomicInteger(1);
         private final Map<Integer, RequestRecord> requestsStore = new ConcurrentHashMap<>();
 
         RequestService() {
+            this(ElevatorAlgorithm.DEFAULT_ELEVATOR_COUNT, ElevatorAlgorithm.DEFAULT_FLOOR_COUNT);
+        }
+
+        // Κτίριο με elevatorCount ανελκυστήρες (2-20) και floorCount ορόφους (3-200).
+        RequestService(int elevatorCount, int floorCount) {
+            algorithm = new ElevatorAlgorithm(elevatorCount, floorCount);
+
+            // Η διαθεσιμότητα πρέπει να ξέρει τους ίδιους ανελκυστήρες με τον αλγόριθμο.
+            ElevatorAvailability.configure(elevatorCount);
+
             // Μέχρι να στέλνει ο έλεγχος ανελκυστήρα την πραγματική του
             // κατάσταση, κάθε ανελκυστήρας θεωρείται ακίνητος στον όροφο 0,
             // όπως ξεκινά. Χωρίς αυτό ο αλγόριθμος δεν τους επιλέγει ποτέ.
@@ -251,10 +342,17 @@ public class CentralCostRestServer {
 
     // GET /config
     static class ConfigHandler implements HttpHandler {
+        private final int floors;
+        private final int elevators;
+
+        ConfigHandler(int floors, int elevators) {
+            this.floors = floors;
+            this.elevators = elevators;
+        }
+
         public void handle(HttpExchange exchange) throws IOException {
             if ("GET".equals(exchange.getRequestMethod())) {
-                String response = "{\"minFloors\": 3, \"maxFloors\": 200, \"minElevators\": 2, \"maxElevators\": 20}";
-                sendJsonResponse(exchange, 200, response);
+                sendJsonResponse(exchange, 200, configJson(floors, elevators));
             } else {
                 exchange.sendResponseHeaders(405, -1);
             }
@@ -317,6 +415,15 @@ public class CentralCostRestServer {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    // Το κτίριο που εξυπηρετεί αυτό το κεντρικό, και τα όρια του μαθήματος.
+    static String configJson(int floors, int elevators) {
+        return "{\"floors\": " + floors + ", \"elevators\": " + elevators
+                + ", \"minFloors\": " + ElevatorAlgorithm.MIN_FLOORS
+                + ", \"maxFloors\": " + ElevatorAlgorithm.MAX_FLOORS
+                + ", \"minElevators\": " + ElevatorAlgorithm.MIN_ELEVATORS
+                + ", \"maxElevators\": " + ElevatorAlgorithm.MAX_ELEVATORS + "}";
     }
 
     // Διαβάζει ένα πεδίο κειμένου από το JSON, ή null αν λείπει ή δεν είναι κείμενο.

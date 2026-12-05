@@ -20,27 +20,61 @@ public class ElevatorAlgorithm {
     }
 
     //ορισμός σταθερών
-    private static final int ELEVATOR_COUNT = 2;
     private static final double TIME = 1.8715;
-    private static final int FLOOR_COUNT = 3;
-    
-    //λήψη κατάστασης ανελκυστήρων από REST
-    private final int[] currentFloor = new int[ELEVATOR_COUNT];
-    private final Elevator.Direction[] direction = new Elevator.Direction[ELEVATOR_COUNT];
-    private final Elevator.ElevatorStatus[] status = new Elevator.ElevatorStatus[ELEVATOR_COUNT];
 
-    private final boolean[] initialized = new boolean[ELEVATOR_COUNT];
+    // Όρια του μαθήματος: 2 έως 20 ανελκυστήρες, 3 έως 200 όροφοι.
+    public static final int MIN_ELEVATORS = 2;
+    public static final int MAX_ELEVATORS = 20;
+    public static final int MIN_FLOORS = 3;
+    public static final int MAX_FLOORS = 200;
+
+    // Προεπιλογή, ίδια με πριν: 2 ανελκυστήρες, 3 όροφοι (0-2).
+    public static final int DEFAULT_ELEVATOR_COUNT = 2;
+    public static final int DEFAULT_FLOOR_COUNT = 3;
+
+    private final int elevatorCount;
+    private final int floorCount;
+
+    //λήψη κατάστασης ανελκυστήρων από REST
+    private final int[] currentFloor;
+    private final Elevator.Direction[] direction;
+    private final Elevator.ElevatorStatus[] status;
+
+    private final boolean[] initialized;
 
     public ElevatorAlgorithm() {
+        this(DEFAULT_ELEVATOR_COUNT, DEFAULT_FLOOR_COUNT);
     }
 
-    // Πόσοι ανελκυστήρες και πόσοι όροφοι (0 έως FLOOR_COUNT - 1).
+    // Κτίριο με elevatorCount ανελκυστήρες και floorCount ορόφους (0 έως floorCount - 1).
+    public ElevatorAlgorithm(int elevatorCount, int floorCount) {
+
+        if (elevatorCount < MIN_ELEVATORS || elevatorCount > MAX_ELEVATORS) {
+            throw new IllegalArgumentException("Elevator count must be between "
+                    + MIN_ELEVATORS + " and " + MAX_ELEVATORS);
+        }
+
+        if (floorCount < MIN_FLOORS || floorCount > MAX_FLOORS) {
+            throw new IllegalArgumentException("Floor count must be between "
+                    + MIN_FLOORS + " and " + MAX_FLOORS);
+        }
+
+        this.elevatorCount = elevatorCount;
+        this.floorCount = floorCount;
+
+        this.currentFloor = new int[elevatorCount];
+        this.direction = new Elevator.Direction[elevatorCount];
+        this.status = new Elevator.ElevatorStatus[elevatorCount];
+        this.initialized = new boolean[elevatorCount];
+    }
+
+    // Πόσοι ανελκυστήρες και πόσοι όροφοι (0 έως getFloorCount() - 1).
     public int getElevatorCount() {
-        return ELEVATOR_COUNT;
+        return elevatorCount;
     }
 
     public int getFloorCount() {
-        return FLOOR_COUNT;
+        return floorCount;
     }
 
     public static class Assignment {
@@ -141,7 +175,7 @@ public class ElevatorAlgorithm {
         int selectedElevator = -1;
         double minimumTime = Double.MAX_VALUE;
 
-        for (int i = 0; i < ELEVATOR_COUNT; i++) {
+        for (int i = 0; i < elevatorCount; i++) {
 
             if (!initialized[i]) {
                 continue;
@@ -247,7 +281,7 @@ public class ElevatorAlgorithm {
             if (userFloor >= elevatorFloor) {
                 distance = userFloor - elevatorFloor;
             } else {
-                distance = (FLOOR_COUNT - 1 - elevatorFloor) + (FLOOR_COUNT - 1 - userFloor);
+                distance = (floorCount - 1 - elevatorFloor) + (floorCount - 1 - userFloor);
             }
 
         } else { // Κίνηση προς τα κάτω
@@ -284,7 +318,7 @@ public class ElevatorAlgorithm {
     // Έλεγχος εγκυρότητας ανελκυστήρα
     private void validateElevator(int elevator) {
 
-        if (elevator < 0 || elevator >= ELEVATOR_COUNT) {
+        if (elevator < 0 || elevator >= elevatorCount) {
             throw new IllegalArgumentException("Invalid elevator index");
         }
     }
@@ -292,7 +326,7 @@ public class ElevatorAlgorithm {
     // Έλεγχος εγκυρότητας ορόφου
     private void validateFloor(int floor) {
 
-        if (floor < 0 || floor >= FLOOR_COUNT) {
+        if (floor < 0 || floor >= floorCount) {
             throw new IllegalArgumentException("Invalid floor");
         }
     }

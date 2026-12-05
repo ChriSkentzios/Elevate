@@ -25,8 +25,8 @@ class CentralCostRestServerTest {
         while (!WaitingQueue.EmptyQueue()) {
             WaitingQueue.removeRequest();
         }
-        ElevatorAvailability.updatePeople(0, 0);
-        ElevatorAvailability.updatePeople(1, 0);
+        // Ξανά 2 ανελκυστήρες, άδειοι: όπως τους περιμένουν τα υπόλοιπα tests.
+        ElevatorAvailability.configure(2);
     }
 
     // Γεμίζει και τους δύο ανελκυστήρες: 12 επιβάτες ο καθένας.
@@ -281,5 +281,103 @@ class CentralCostRestServerTest {
 
         assertEquals("Unknown event.", service.handleEvent("A", "FLY"));
         assertEquals("Unknown event.", service.handleEvent("A", null));
+    }
+
+    // -------------------- building size --------------------
+
+    @Test
+    void shouldServeTwentyElevatorsAndTwoHundredFloors() {
+
+        service = new CentralCostRestServer.RequestService(20, 200);
+
+        assertEquals(200, service.getFloorCount());
+        assertNull(CentralCostRestServer.validateFloors(0, 199, 200));
+        assertEquals("Floor 200 does not exist.",
+                CentralCostRestServer.validateFloors(0, 200, 200));
+        assertEquals("ASSIGNED", service.newRequest(0, 199).status);
+    }
+
+    @Test
+    void shouldAssignLastElevatorWhenOthersAreFull() {
+
+        service = new CentralCostRestServer.RequestService(20, 200);
+
+        // 19 ανελκυστήρες (A-S) x 12 επιβάτες: γεμάτοι.
+        for (int i = 0; i < 19 * 12; i++) {
+            service.newRequest(0, 199);
+        }
+
+        assertEquals("T", service.newRequest(0, 199).elevator);
+    }
+
+    @Test
+    void shouldAcceptEventsForEveryConfiguredElevator() {
+
+        service = new CentralCostRestServer.RequestService(20, 200);
+
+        assertNull(service.handleEvent("T", "IDLE"));
+        assertEquals("Unknown elevator.", service.handleEvent("U", "IDLE"));
+    }
+
+    @Test
+    void shouldConfigureAvailabilityForTwentyElevators() {
+
+        ElevatorAvailability.configure(20);
+
+        assertTrue(ElevatorAvailability.getAvailability(19));
+        assertThrows(IllegalArgumentException.class, () -> ElevatorAvailability.configure(1));
+        assertThrows(IllegalArgumentException.class, () -> ElevatorAvailability.configure(21));
+    }
+
+    @Test
+    void shouldSendTheBuildingInConfig() {
+
+        assertEquals("{\"floors\": 200, \"elevators\": 20, \"minFloors\": 3, \"maxFloors\": 200,"
+                        + " \"minElevators\": 2, \"maxElevators\": 20}",
+                CentralCostRestServer.configJson(200, 20));
+    }
+
+    // -------------------- options --------------------
+
+    @Test
+    void shouldUseDefaultOptions() {
+
+        CentralCostRestServer.Options options = CentralCostRestServer.Options.parse(new String[0]);
+
+        assertEquals(3, options.floors);
+        assertEquals(2, options.elevators);
+        assertEquals(8080, options.port);
+    }
+
+    @Test
+    void shouldReadGivenOptions() {
+
+        CentralCostRestServer.Options options = CentralCostRestServer.Options.parse(
+                new String[] {"--floors", "200", "--elevators", "20", "--port", "8090"});
+
+        assertEquals(200, options.floors);
+        assertEquals(20, options.elevators);
+        assertEquals(8090, options.port);
+    }
+
+    @Test
+    void shouldRejectOptionsOutsideLimits() {
+
+        assertEquals("--floors must be between 3 and 200, got 2.", optionError("--floors", "2"));
+        assertEquals("--elevators must be between 2 and 20, got 21.", optionError("--elevators", "21"));
+        assertEquals("--port must be between 1 and 65535, got 0.", optionError("--port", "0"));
+    }
+
+    @Test
+    void shouldRejectUnknownOrIncompleteOptions() {
+
+        assertEquals("Unknown argument: --speed", optionError("--speed", "3"));
+        assertEquals("Missing value after --floors.", optionError("--floors"));
+        assertEquals("--floors expects a whole number, got \"abc\".", optionError("--floors", "abc"));
+    }
+
+    private static String optionError(String... args) {
+        return assertThrows(IllegalArgumentException.class,
+                () -> CentralCostRestServer.Options.parse(args)).getMessage();
     }
 }
