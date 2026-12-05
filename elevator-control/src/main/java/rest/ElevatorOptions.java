@@ -2,6 +2,8 @@ package rest;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 // Τα ορίσματα εκκίνησης ενός ανελκυστήρα. Τα --floors και --port έχουν το
@@ -10,7 +12,8 @@ public final class ElevatorOptions {
 
     public static final String USAGE =
             "Usage: elevator-control [--elevator X] [--floors C]"
-                    + " [--port P] [--central URL]";
+                    + " [--port P] [--central URL]"
+                    + " [--evaluation URL]";
 
     // Όρια του μαθήματος: 3 έως 200 όροφοι, αριθμημένοι από το 0.
     public static final int MIN_FLOORS = 3;
@@ -27,13 +30,15 @@ public final class ElevatorOptions {
     private final int floors;
     private final int port;
     private final String central;
+    private final String evaluation;
 
     private ElevatorOptions(String elevator, int floors, int port,
-                            String central) {
+                            String central, String evaluation) {
         this.elevator = elevator;
         this.floors = floors;
         this.port = port;
         this.central = central;
+        this.evaluation = evaluation;
     }
 
     // Διαβάζει τα ορίσματα. IllegalArgumentException με μήνυμα για τον
@@ -43,6 +48,7 @@ public final class ElevatorOptions {
         int floors = DEFAULT_FLOORS;
         Integer port = null;
         String central = DEFAULT_CENTRAL;
+        String evaluation = null;
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -60,6 +66,9 @@ public final class ElevatorOptions {
                 case "--central":
                     central = httpAddress(arg, nextValue(args, ++i));
                     break;
+                case "--evaluation":
+                    evaluation = httpAddress(arg, nextValue(args, ++i));
+                    break;
                 default:
                     throw new IllegalArgumentException(
                             "Unknown argument: " + arg);
@@ -71,7 +80,8 @@ public final class ElevatorOptions {
             port = FIRST_ELEVATOR_PORT + (elevator.charAt(0) - 'A');
         }
 
-        return new ElevatorOptions(elevator, floors, port, central);
+        return new ElevatorOptions(elevator, floors, port, central,
+                evaluation);
     }
 
     public String getElevator() {
@@ -90,6 +100,22 @@ public final class ElevatorOptions {
     // Η διεύθυνση του κεντρικού, χωρίς «/» στο τέλος.
     public String getCentral() {
         return central;
+    }
+
+    // Η διεύθυνση της αξιολόγησης, ή null αν δεν δόθηκε --evaluation.
+    public String getEvaluation() {
+        return evaluation;
+    }
+
+    // Πού στέλνονται τα γεγονότα: πάντα στο κεντρικό, και στην αξιολόγηση
+    // αν δόθηκε.
+    public List<String> getEventAddresses() {
+        List<String> addresses = new ArrayList<>();
+        addresses.add(central);
+        if (evaluation != null) {
+            addresses.add(evaluation);
+        }
+        return addresses;
     }
 
     private static String nextValue(String[] args, int index) {
