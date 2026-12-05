@@ -173,4 +173,27 @@ class ElevatorRouteTest {
 
         assertEquals(2, ElevatorRoute.getElevators().size());
     }
+
+    @Test
+    void testConfigureSingleKeepsOnlyThatElevator() {
+        Elevator created = ElevatorRoute.configureSingle("C", 0, 9, 12);
+
+        assertEquals(List.of(created), ElevatorRoute.getElevators());
+        assertEquals("C", created.getElevatorName());
+        assertEquals(2, created.getElevatorId());
+        assertEquals(9, created.getMaxFloor());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> ElevatorRoute.assignRoute("A", 0, 2, "R1"));
+    }
+
+    @Test
+    void testInvalidSingleConfigurationKeepsTheElevators() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ElevatorRoute.configureSingle("U", 0, 9, 12));
+        assertThrows(IllegalArgumentException.class,
+                () -> ElevatorRoute.configureSingle("C", 5, 5, 12));
+
+        assertEquals(2, ElevatorRoute.getElevators().size());
+    }
 }

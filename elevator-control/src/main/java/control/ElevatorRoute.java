@@ -62,6 +62,24 @@ public class ElevatorRoute {
         elevators.putAll(created);
     }
 
+    // Φτιάχνει μόνο τον ανελκυστήρα με αυτό το γράμμα, για ένα πρόγραμμα
+    // ανά ανελκυστήρα. Αντικαθιστά όσους υπήρχαν· αν μια τιμή είναι άκυρη,
+    // δεν αλλάζει τίποτα.
+    public static synchronized Elevator configureSingle(
+            String elevatorName,
+            int minFloor,
+            int maxFloor,
+            int capacity) {
+
+        Elevator created =
+                new Elevator(elevatorName, minFloor, maxFloor, capacity);
+
+        elevators.clear();
+        elevators.put(elevatorName, created);
+
+        return created;
+    }
+
     // Επιστρέφει τον ανελκυστήρα με αυτό το γράμμα (πεζά ή κεφαλαία).
     public static synchronized Elevator getElevator(String elevatorName) {
         Elevator elevator = (elevatorName == null)
