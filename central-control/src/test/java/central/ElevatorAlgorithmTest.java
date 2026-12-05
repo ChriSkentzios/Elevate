@@ -13,8 +13,35 @@ class ElevatorAlgorithmTest {
     void setUp() {
         algorithm = new ElevatorAlgorithm();
 
+        // Η ουρά είναι κοινή (static): άδεια πριν από κάθε test.
+        while (!WaitingQueue.EmptyQueue()) {
+            WaitingQueue.removeRequest();
+        }
+
         ElevatorAvailability.updatePeople(0, 0);
         ElevatorAvailability.updatePeople(1, 0);
+    }
+
+    @Test
+    void shouldServeWaitingRequestBeforeNewOne() {
+
+        algorithm.updateElevatorState(0, 0,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE);
+
+        // Γεμάτος ανελκυστήρας: το αίτημα 200 περιμένει στην ουρά.
+        ElevatorAvailability.updatePeople(0, 12);
+        assertTrue(algorithm.requestElevator(0, 2, 200).isEmpty());
+
+        // Ελευθερώνεται μία θέση, και έρχεται νέο αίτημα.
+        ElevatorAvailability.updatePeople(0, 11);
+        List<ElevatorAlgorithm.Assignment> result =
+                algorithm.requestElevator(1, 2, 201);
+
+        // Πρώτα εξυπηρετείται αυτό που περίμενε· το νέο μπαίνει στην ουρά.
+        assertEquals(1, result.size());
+        assertEquals(200, result.get(0).getRequestId());
+        assertEquals(1, WaitingQueue.getQueuePosition(201));
     }
 
     @Test
