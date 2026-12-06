@@ -3,6 +3,10 @@ package rest;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import control.ElevatorRoute;
+import control.Path;
+
+import java.util.ArrayList;
+import java.util.List;
 
 // Ο server REST ενός ανελκυστήρα. Κάθε ανελκυστήρας είναι ξεχωριστό
 // πρόγραμμα, π.χ. για τον C σε κτίριο 10 ορόφων:
@@ -29,6 +33,22 @@ public class ElevatorRestServer {
                 options.getFloors() - 1,
                 ElevatorRoute.DEFAULT_CAPACITY
         );
+
+        // Τα γεγονότα πάνε στο κεντρικό και, αν δόθηκε, στην αξιολόγηση,
+        // το καθένα από δική του ουρά.
+        List<EventSender> senders = new ArrayList<>();
+
+        for (String address : options.getEventAddresses()) {
+            EventSender sender = new EventSender(address);
+            sender.start();
+            senders.add(sender);
+        }
+
+        Path.setEventListener(event -> {
+            for (EventSender sender : senders) {
+                sender.onEvent(event);
+            }
+        });
 
         ElevatorApi api = new ElevatorApi(options.getElevator());
 
@@ -59,7 +79,8 @@ public class ElevatorRestServer {
         System.out.println("Elevator " + options.getElevator()
                 + ": floors 0-" + (options.getFloors() - 1)
                 + ", port " + options.getPort()
-                + ", central system " + options.getCentral() + ".");
+                + ", events to " + String.join(" and ",
+                options.getEventAddresses()) + ".");
     }
 
     private static void send(Context ctx, ElevatorApi.Response response) {

@@ -2,6 +2,11 @@ package control;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class PathTest {
@@ -22,6 +27,93 @@ class PathTest {
         }
 
         fail("Elevator did not finish its route in time");
+    }
+
+    @Test
+    void testEventsAreReportedInOrderWithTheirTime()
+            throws InterruptedException {
+
+        // Ο S δεν τον κινεί κανένα άλλο test, οπότε κρατάμε μόνο τα δικά
+        // του γεγονότα, ακόμα κι αν άλλοι ανελκυστήρες κινούνται ακόμα.
+        List<ElevatorEvent> events = new CopyOnWriteArrayList<>();
+        CountDownLatch idle = new CountDownLatch(1);
+
+        Path.setEventListener(event -> {
+            if (event.elevator().equals("S")) {
+                events.add(event);
+                if (event.event() == ElevatorEvent.Type.IDLE) {
+                    idle.countDown();
+                }
+            }
+        });
+
+        try {
+            Elevator elevator = new Elevator("S", 0, 2, 12);
+
+            Stop pickup = new Stop(0);
+            pickup.addPickUp("EV1");
+            elevator.addStop(pickup);
+
+            Stop destination = new Stop(1);
+            destination.addDropOff("EV1");
+            elevator.addStop(destination);
+
+            Path.executeRoute(elevator, 0, 1);
+
+            assertTrue(idle.await(30, TimeUnit.SECONDS),
+                    "Elevator did not report IDLE in time");
+        } finally {
+            Path.setEventListener(null);
+        }
+
+        assertEquals(3, events.size());
+
+        assertEquals(ElevatorEvent.Type.PICKED_UP, events.get(0).event());
+        assertEquals("EV1", events.get(0).requestId());
+        assertEquals(0, events.get(0).floor());
+
+        assertEquals(ElevatorEvent.Type.DROPPED_OFF, events.get(1).event());
+        assertEquals("EV1", events.get(1).requestId());
+        assertEquals(1, events.get(1).floor());
+
+        assertEquals(ElevatorEvent.Type.IDLE, events.get(2).event());
+        assertNull(events.get(2).requestId());
+        assertEquals(1, events.get(2).floor());
+
+        // Ο χρόνος είναι η στιγμή του γεγονότος: ανάμεσα στην παραλαβή και
+        // την αποβίβαση μεσολαβούν ένας όροφος (1,9 s) και πόρτες (3 s).
+        assertTrue(events.get(1).timeMs() - events.get(0).timeMs() >= 4900);
+        assertTrue(events.get(2).timeMs() >= events.get(1).timeMs());
+    }
+
+    @Test
+    void testFailingListenerDoesNotStopTheElevator()
+            throws InterruptedException {
+
+        Path.setEventListener(event -> {
+            throw new IllegalStateException("listener failed");
+        });
+
+        try {
+            Elevator elevator = new Elevator("S", 0, 2, 12);
+
+            Stop pickup = new Stop(0);
+            pickup.addPickUp("EV2");
+            elevator.addStop(pickup);
+
+            Stop destination = new Stop(1);
+            destination.addDropOff("EV2");
+            elevator.addStop(destination);
+
+            Path.executeRoute(elevator, 0, 1);
+
+            waitUntilFinished(elevator);
+
+            assertEquals(1, elevator.getCurrentFloor());
+            assertEquals(0, elevator.getLoad());
+        } finally {
+            Path.setEventListener(null);
+        }
     }
 
     @Test

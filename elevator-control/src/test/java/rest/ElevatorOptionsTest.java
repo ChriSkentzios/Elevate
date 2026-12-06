@@ -2,7 +2,10 @@ package rest;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ElevatorOptionsTest {
@@ -81,6 +84,33 @@ class ElevatorOptionsTest {
         assertEquals("--central must be an address like"
                         + " http://localhost:8080, got \"localhost:8080\".",
                 errorOf("--central", "localhost:8080"));
+    }
+
+    @Test
+    void testEventsGoOnlyToCentralWithoutEvaluation() {
+        ElevatorOptions options = ElevatorOptions.parse(new String[0]);
+
+        assertNull(options.getEvaluation());
+        assertEquals(List.of("http://localhost:8080"),
+                options.getEventAddresses());
+    }
+
+    @Test
+    void testEventsGoAlsoToEvaluationWhenGiven() {
+        ElevatorOptions options = ElevatorOptions.parse(new String[] {
+            "--evaluation", "http://localhost:8090/"});
+
+        assertEquals("http://localhost:8090", options.getEvaluation());
+        assertEquals(List.of("http://localhost:8080",
+                        "http://localhost:8090"),
+                options.getEventAddresses());
+    }
+
+    @Test
+    void testEvaluationMustBeAnHttpAddress() {
+        assertEquals("--evaluation must be an address like"
+                        + " http://localhost:8080, got \"8090\".",
+                errorOf("--evaluation", "8090"));
     }
 
     @Test

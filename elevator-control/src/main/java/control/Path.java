@@ -14,6 +14,17 @@ public class Path {
     private static final Set<Elevator> activeElevators =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
+    // Ποιος μαθαίνει τα γεγονότα (PICKED_UP, DROPPED_OFF, IDLE).
+    // Προεπιλογή: κανείς.
+    private static volatile ElevatorEventListener eventListener =
+            ElevatorEventListener.NONE;
+
+    public static void setEventListener(ElevatorEventListener listener) {
+        eventListener = (listener == null)
+                ? ElevatorEventListener.NONE
+                : listener;
+    }
+
     public static void executeRoute(
             Elevator elevator, int startFloor, int destFloor) {
 
@@ -52,6 +63,7 @@ public class Path {
         try {
             while (true) {
                 Stop nextStop;
+                ElevatorEvent idleEvent = null;
 
                 synchronized (Path.class) {
                     synchronized (elevator) {
@@ -65,9 +77,17 @@ public class Path {
                                     Elevator.ElevatorStatus.IDLE
                             );
                             activeElevators.remove(elevator);
-                            return;
+
+                            idleEvent = event(elevator,
+                                    ElevatorEvent.Type.IDLE, null);
                         }
                     }
+                }
+
+                // Έξω από τα κλειδώματα: ο listener δεν καθυστερεί κανέναν.
+                if (idleEvent != null) {
+                    notifyListener(idleEvent);
+                    return;
                 }
 
                 moveToFloor(elevator, nextStop.getFloor());
@@ -285,6 +305,8 @@ public class Path {
     }
 
     private static void serveStop(Elevator elevator, Stop stop) {
+        List<ElevatorEvent> events = new ArrayList<>();
+
         synchronized (elevator) {
             validateStopRequests(elevator, stop);
 
@@ -295,16 +317,52 @@ public class Path {
 
             waitFor(DOOR_OPEN_TIME);
 
+            // Ο χρόνος κάθε γεγονότος μετριέται τη στιγμή που μπαίνει ή
+            // βγαίνει ο επιβάτης.
             for (String requestId : stop.getDropOff()) {
                 elevator.removePassenger(requestId);
+                events.add(event(elevator,
+                        ElevatorEvent.Type.DROPPED_OFF, requestId));
             }
 
             for (String requestId : stop.getPickUp()) {
                 elevator.addPassenger(requestId);
+                events.add(event(elevator,
+                        ElevatorEvent.Type.PICKED_UP, requestId));
             }
 
             elevator.setDoors(Elevator.DoorState.CLOSED);
             elevator.removeStop(stop);
+        }
+
+        // Έξω από το κλείδωμα του ανελκυστήρα, με τη σειρά που έγιναν.
+        for (ElevatorEvent event : events) {
+            notifyListener(event);
+        }
+    }
+
+    private static ElevatorEvent event(Elevator elevator,
+                                       ElevatorEvent.Type type,
+                                       String requestId) {
+        return new ElevatorEvent(
+                elevator.getElevatorName(),
+                type,
+                requestId,
+                elevator.getCurrentFloor(),
+                System.currentTimeMillis()
+        );
+    }
+
+    // Ένα λάθος του listener δεν πρέπει να σταματά την κίνηση.
+    private static void notifyListener(ElevatorEvent event) {
+        try {
+            eventListener.onEvent(event);
+        } catch (RuntimeException exception) {
+            System.err.println(
+                    "Event " + event.event() + " of elevator "
+                            + event.elevator() + " was not reported: "
+                            + exception.getMessage()
+            );
         }
     }
 
