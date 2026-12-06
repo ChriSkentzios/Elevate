@@ -34,6 +34,11 @@ public class ElevatorAvailability {
         }
     }
 
+    // Πόσοι επιβάτες χωρούν σε κάθε ανελκυστήρα.
+    public static int getCapacity() {
+        return CAPACITY;
+    }
+
     public static synchronized boolean getAvailability(int elevator) {
         validateElevator(elevator);
         return available[elevator];

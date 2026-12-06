@@ -195,7 +195,7 @@ class CentralCostRestServerTest {
         fillBothElevators();
         CentralCostRestServer.RequestRecord waiting = service.newRequest(0, 2);
 
-        assertNull(service.handleEvent("A", "DROPPED_OFF"));
+        assertNull(service.handleEvent("A", "DROPPED_OFF", "1", 2));
 
         assertEquals("ASSIGNED", service.get(waiting.requestId).status);
         assertEquals("A", service.get(waiting.requestId).elevator);
@@ -208,7 +208,7 @@ class CentralCostRestServerTest {
         CentralCostRestServer.RequestRecord first = service.newRequest(0, 2);
         CentralCostRestServer.RequestRecord second = service.newRequest(1, 2);
 
-        service.handleEvent("B", "DROPPED_OFF");
+        service.handleEvent("B", "DROPPED_OFF", "13", 2);
 
         assertEquals("ASSIGNED", service.get(first.requestId).status);
         assertEquals("B", service.get(first.requestId).elevator);
@@ -223,7 +223,8 @@ class CentralCostRestServerTest {
             CentralCostRestServer.RequestRecord record = service.newRequest(0, 2);
 
             assertEquals("ASSIGNED", record.status);
-            assertNull(service.handleEvent(record.elevator, "DROPPED_OFF"));
+            assertNull(service.handleEvent(record.elevator, "DROPPED_OFF",
+                    String.valueOf(record.requestId), 2));
         }
     }
 
@@ -247,7 +248,7 @@ class CentralCostRestServerTest {
         assertEquals("{\"requestId\": \"25\", \"status\": \"WAITING\", \"elevator\": null}",
                 service.requestJson(waiting.requestId));
 
-        service.handleEvent("A", "DROPPED_OFF");
+        service.handleEvent("A", "DROPPED_OFF", "1", 2);
 
         assertEquals("{\"requestId\": \"25\", \"status\": \"ASSIGNED\", \"elevator\": \"A\"}",
                 service.requestJson(waiting.requestId));
@@ -264,23 +265,216 @@ class CentralCostRestServerTest {
     @Test
     void shouldAcceptPickedUpAndIdleEvents() {
 
-        assertNull(service.handleEvent("A", "PICKED_UP"));
-        assertNull(service.handleEvent("B", "IDLE"));
+        service.newRequest(0, 2);
+
+        assertNull(service.handleEvent("A", "PICKED_UP", "1", 0));
+        assertNull(service.handleEvent("B", "IDLE", null, 0));
     }
 
     @Test
     void shouldRejectUnknownElevator() {
 
-        assertEquals("Unknown elevator.", service.handleEvent("C", "DROPPED_OFF"));
-        assertEquals("Unknown elevator.", service.handleEvent("AB", "DROPPED_OFF"));
-        assertEquals("Unknown elevator.", service.handleEvent(null, "DROPPED_OFF"));
+        assertEquals("Unknown elevator.", service.handleEvent("C", "DROPPED_OFF", "1", 2));
+        assertEquals("Unknown elevator.", service.handleEvent("AB", "DROPPED_OFF", "1", 2));
+        assertEquals("Unknown elevator.", service.handleEvent(null, "DROPPED_OFF", "1", 2));
     }
 
     @Test
     void shouldRejectUnknownEvent() {
 
-        assertEquals("Unknown event.", service.handleEvent("A", "FLY"));
-        assertEquals("Unknown event.", service.handleEvent("A", null));
+        assertEquals("Unknown event.", service.handleEvent("A", "FLY", "1", 2));
+        assertEquals("Unknown event.", service.handleEvent("A", null, "1", 2));
+    }
+
+    @Test
+    void shouldRejectMissingOrUnknownFloor() {
+
+        service.newRequest(0, 2);
+
+        assertEquals("floor is missing or does not exist.", service.handleEvent("A", "PICKED_UP", "1", null));
+        assertEquals("floor is missing or does not exist.", service.handleEvent("A", "PICKED_UP", "1", -1));
+        assertEquals("floor is missing or does not exist.", service.handleEvent("A", "IDLE", null, 3));
+    }
+
+    @Test
+    void shouldRejectPassengerEventWithoutKnownRequest() {
+
+        service.newRequest(0, 2);
+
+        assertEquals("requestId is missing.", service.handleEvent("A", "DROPPED_OFF", null, 2));
+        assertEquals("Unknown request.", service.handleEvent("A", "DROPPED_OFF", "99", 2));
+        assertEquals("Unknown request.", service.handleEvent("A", "PICKED_UP", "abc", 0));
+    }
+
+    @Test
+    void shouldRejectEventForRequestOfAnotherElevator() {
+
+        service.newRequest(0, 2);
+
+        assertEquals("Request 1 is not assigned to elevator B.",
+                service.handleEvent("B", "DROPPED_OFF", "1", 2));
+        assertEquals(1, ElevatorAvailability.getPeople(0));
+    }
+
+    @Test
+    void shouldRejectEventForWaitingRequest() {
+
+        fillBothElevators();
+        service.newRequest(0, 2);
+
+        assertEquals("Request 25 is not assigned to elevator A.",
+                service.handleEvent("A", "DROPPED_OFF", "25", 2));
+    }
+
+    @Test
+    void shouldReleaseTheSeatOnlyOnceForRepeatedDropOff() {
+
+        service.newRequest(0, 2);
+        service.newRequest(0, 2);
+        assertEquals(2, ElevatorAvailability.getPeople(0));
+
+        assertNull(service.handleEvent("A", "DROPPED_OFF", "1", 2));
+        assertNull(service.handleEvent("A", "DROPPED_OFF", "1", 2));
+
+        assertEquals(1, ElevatorAvailability.getPeople(0));
+    }
+
+    @Test
+    void shouldLearnTheElevatorPositionFromEvents() {
+
+        service = new CentralCostRestServer.RequestService(2, 10);
+        service.newRequest(0, 9);
+
+        assertNull(service.handleEvent("A", "DROPPED_OFF", "1", 9));
+        assertEquals("[{\"id\": \"A\", \"floor\": 9, \"direction\": \"IDLE\", \"status\": \"STOPPED\","
+                        + " \"passengers\": 0, \"capacity\": 12, \"free\": 12},"
+                        + " {\"id\": \"B\", \"floor\": 0, \"direction\": \"IDLE\", \"status\": \"IDLE\","
+                        + " \"passengers\": 0, \"capacity\": 12, \"free\": 12}]",
+                service.elevatorsJson());
+
+        // Ο A είναι τώρα στον 9: ένα αίτημα από τον 8 πηγαίνει σε αυτόν, ενώ
+        // ένα από τον 1 στον B, που έμεινε στον 0.
+        assertEquals("A", service.newRequest(8, 0).elevator);
+        assertEquals("B", service.newRequest(1, 5).elevator);
+
+        assertNull(service.handleEvent("A", "IDLE", null, 4));
+        assertTrue(service.elevatorsJson().startsWith(
+                "[{\"id\": \"A\", \"floor\": 4, \"direction\": \"IDLE\", \"status\": \"IDLE\","
+                        + " \"passengers\": 1,"));
+    }
+
+    // -------------------- dispatch --------------------
+
+    @Test
+    void shouldDispatchEveryNewAssignment() {
+
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        service = new CentralCostRestServer.RequestService(2, 10, dispatcher);
+
+        service.newRequest(3, 7);
+
+        assertEquals(java.util.List.of(new Dispatcher.Assignment("A", 1, 3, 7)), dispatcher.sent);
+    }
+
+    @Test
+    void shouldNotDispatchWaitingRequestUntilItIsAssigned() {
+
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        service = new CentralCostRestServer.RequestService(2, 3, dispatcher);
+        fillBothElevators();
+        service.newRequest(1, 2);
+        assertEquals(24, dispatcher.sent.size());
+
+        service.handleEvent("A", "DROPPED_OFF", "1", 2);
+
+        assertEquals(new Dispatcher.Assignment("A", 25, 1, 2), dispatcher.sent.get(24));
+    }
+
+    @Test
+    void shouldReleaseTheSeatWhenDispatchFails() {
+
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        service = new CentralCostRestServer.RequestService(2, 3, dispatcher);
+        fillBothElevators();
+        CentralCostRestServer.RequestRecord waiting = service.newRequest(0, 2);
+
+        service.dispatchFailed(dispatcher.sent.get(0));
+
+        // Η θέση του αιτήματος 1 πήγε στο αίτημα που περίμενε· το 1 μένει ASSIGNED.
+        assertEquals("ASSIGNED", service.get(1).status);
+        assertEquals("A", service.get(waiting.requestId).elevator);
+
+        // Ένα DROPPED_OFF του 1 που έρθει αργότερα δεν ελευθερώνει δεύτερη θέση.
+        assertNull(service.handleEvent("A", "DROPPED_OFF", "1", 2));
+        assertEquals(12, ElevatorAvailability.getPeople(0));
+    }
+
+    @Test
+    void shouldIgnoreFailureOfAssignmentFromBeforeReset() {
+
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        service = new CentralCostRestServer.RequestService(2, 3, dispatcher);
+        service.newRequest(0, 2);
+        Dispatcher.Assignment old = dispatcher.sent.get(0);
+
+        service.reset();
+        service.newRequest(0, 2);
+        service.dispatchFailed(old);
+
+        assertEquals(1, ElevatorAvailability.getPeople(0));
+    }
+
+    // -------------------- elevators and reset --------------------
+
+    @Test
+    void shouldShowReservedSeatsInElevators() {
+
+        service.newRequest(0, 2);
+        service.newRequest(0, 2);
+
+        assertEquals("[{\"id\": \"A\", \"floor\": 0, \"direction\": \"IDLE\", \"status\": \"IDLE\","
+                        + " \"passengers\": 2, \"capacity\": 12, \"free\": 10},"
+                        + " {\"id\": \"B\", \"floor\": 0, \"direction\": \"IDLE\", \"status\": \"IDLE\","
+                        + " \"passengers\": 0, \"capacity\": 12, \"free\": 12}]",
+                service.elevatorsJson());
+    }
+
+    @Test
+    void shouldStartAgainAfterReset() {
+
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        service = new CentralCostRestServer.RequestService(2, 3, dispatcher);
+        fillBothElevators();
+        service.newRequest(0, 2);
+        service.handleEvent("A", "IDLE", null, 2);
+
+        service.reset();
+
+        assertEquals(1, dispatcher.cleared);
+        assertEquals("[]", service.allRequestsJson());
+        assertTrue(WaitingQueue.EmptyQueue());
+        assertEquals(0, ElevatorAvailability.getPeople(0));
+        assertTrue(service.elevatorsJson().startsWith("[{\"id\": \"A\", \"floor\": 0,"));
+
+        CentralCostRestServer.RequestRecord record = service.newRequest(0, 2);
+        assertEquals(1, record.requestId);
+        assertEquals("A", record.elevator);
+    }
+
+    // Κρατά τις αναθέσεις αντί να τις στέλνει.
+    private static final class RecordingDispatcher implements Dispatcher {
+        final java.util.List<Assignment> sent = new java.util.ArrayList<>();
+        int cleared;
+
+        @Override
+        public void dispatch(Assignment assignment) {
+            sent.add(assignment);
+        }
+
+        @Override
+        public void clear() {
+            cleared++;
+        }
     }
 
     // -------------------- building size --------------------
@@ -315,8 +509,8 @@ class CentralCostRestServerTest {
 
         service = new CentralCostRestServer.RequestService(20, 200);
 
-        assertNull(service.handleEvent("T", "IDLE"));
-        assertEquals("Unknown elevator.", service.handleEvent("U", "IDLE"));
+        assertNull(service.handleEvent("T", "IDLE", null, 199));
+        assertEquals("Unknown elevator.", service.handleEvent("U", "IDLE", null, 0));
     }
 
     @Test
@@ -347,17 +541,32 @@ class CentralCostRestServerTest {
         assertEquals(3, options.floors);
         assertEquals(2, options.elevators);
         assertEquals(8080, options.port);
+        assertEquals("localhost", options.elevatorHost);
+        assertEquals(8081, options.elevatorPort);
     }
 
     @Test
     void shouldReadGivenOptions() {
 
         CentralCostRestServer.Options options = CentralCostRestServer.Options.parse(
-                new String[] {"--floors", "200", "--elevators", "20", "--port", "8090"});
+                new String[] {"--floors", "200", "--elevators", "20", "--port", "9080",
+                        "--elevator-host", "10.0.0.5", "--elevator-port", "9001"});
 
         assertEquals(200, options.floors);
         assertEquals(20, options.elevators);
-        assertEquals(8090, options.port);
+        assertEquals(9080, options.port);
+        assertEquals("10.0.0.5", options.elevatorHost);
+        assertEquals(9001, options.elevatorPort);
+    }
+
+    @Test
+    void shouldRejectElevatorPortsThatDoNotFit() {
+
+        assertEquals("--elevator-port 65530 leaves no port for elevator J.",
+                optionError("--elevators", "10", "--elevator-port", "65530"));
+        assertEquals("--port 8082 is the port of elevator B.", optionError("--port", "8082"));
+        assertEquals("--elevator-host expects a host name such as localhost.",
+                optionError("--elevator-host", "http://x"));
     }
 
     @Test
