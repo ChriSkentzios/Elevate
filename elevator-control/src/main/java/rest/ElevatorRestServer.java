@@ -1,80 +1,42 @@
 package rest;
 
 import io.javalin.Javalin;
-import control.Elevator;
+import io.javalin.http.Context;
 import control.ElevatorRoute;
-import control.Stop;
 
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-
+// Ο server REST ενός ανελκυστήρα. Κάθε ανελκυστήρας είναι ξεχωριστό
+// πρόγραμμα, π.χ. για τον C σε κτίριο 10 ορόφων:
+//   java rest.ElevatorRestServer --elevator C --floors 10
 public class ElevatorRestServer {
 
     public static void main(String[] args) {
 
+        ElevatorOptions options;
+
+        try {
+            options = ElevatorOptions.parse(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.err.println(ElevatorOptions.USAGE);
+            System.exit(2);
+            return;
+        }
+
+        // Μόνο ο ανελκυστήρας αυτού του προγράμματος, όροφοι 0 έως floors - 1.
+        ElevatorRoute.configureSingle(
+                options.getElevator(),
+                0,
+                options.getFloors() - 1,
+                ElevatorRoute.DEFAULT_CAPACITY
+        );
+
+        ElevatorApi api = new ElevatorApi(options.getElevator());
+
         Javalin app = Javalin.create(config -> {
 
-            // GET /status?elevator=A (οποιοδήποτε γράμμα από A έως T)
-            config.routes.get("/status", ctx -> {
-
-                String elevatorName = ctx.queryParam("elevator");
-
-                if (elevatorName == null) {
-                    ctx.status(400).result("Missing elevator parameter");
-                    return;
-                }
-
-                elevatorName = elevatorName.trim().toUpperCase(Locale.ROOT);
-
-                Elevator elevator;
-
-                try {
-                    elevator = ElevatorRoute.getElevator(elevatorName);
-                } catch (IllegalArgumentException e) {
-                    ctx.status(400).result(e.getMessage());
-                    return;
-                }
-
-                Map<String, Object> response = new LinkedHashMap<>();
-
-                response.put("elevator", elevator.getElevatorName());
-                response.put("state", elevator.getStatus().toString());
-                response.put("floor", elevator.getCurrentFloor());
-
-                String direction = elevator.getDirection().toString();
-
-                if (direction.equals("IDLE")) {
-                    direction = "NONE";
-                }
-
-                response.put("direction", direction);
-                response.put("doors", elevator.getDoors().toString());
-                response.put("load", elevator.getLoad());
-                response.put("capacity", elevator.getCapacity());
-                response.put("onboard", elevator.getOnboard());
-
-                List<Map<String, Object>> stopsList = new ArrayList<>();
-
-                for (Stop stop : elevator.getStops()) {
-
-                    Map<String, Object> stopData = new LinkedHashMap<>();
-
-                    stopData.put("floor", stop.getFloor());
-                    stopData.put("pickUp", stop.getPickUp());
-                    stopData.put("dropOff", stop.getDropOff());
-
-                    stopsList.add(stopData);
-                }
-
-                response.put("stops", stopsList);
-                response.put("timestamp", Instant.now().toString());
-
-                ctx.json(response);
-            });
+            // GET /status ή GET /status?elevator=A
+            config.routes.get("/status", ctx ->
+                    send(ctx, api.status(ctx.queryParam("elevator"))));
 
             // POST /assignments
             config.routes.post("/assignments", ctx -> {
@@ -84,51 +46,24 @@ public class ElevatorRestServer {
                 try {
                     request = ctx.bodyAsClass(AssignmentRequest.class);
                 } catch (Exception e) {
-                    ctx.status(400).result("Invalid JSON request");
+                    send(ctx, ElevatorApi.error("Invalid JSON request"));
                     return;
                 }
 
-                if (request == null
-                        || request.elevator == null
-                        || request.requestId == null
-                        || request.requestId.isBlank()
-                        || request.originFloor == null
-                        || request.destinationFloor == null) {
-
-                    ctx.status(400).result("Missing required assignment fields");
-                    return;
-                }
-
-                String elevatorName = request.elevator.trim()
-                        .toUpperCase(Locale.ROOT);
-
-                // Άγνωστο γράμμα: το assignRoute πετά IllegalArgumentException,
-                // που γίνεται 400 παρακάτω.
-                try {
-
-                    ElevatorRoute.assignRoute(
-                            elevatorName,
-                            request.originFloor,
-                            request.destinationFloor,
-                            request.requestId
-                    );
-
-                    Map<String, String> response = new LinkedHashMap<>();
-
-                    response.put("requestId", request.requestId);
-
-                    ctx.status(202).json(response);
-
-                } catch (IllegalArgumentException e) {
-
-                    ctx.status(400).result(e.getMessage());
-                }
+                send(ctx, api.assign(request));
             });
         });
 
-        app.start(8081);
+        app.start(options.getPort());
 
-        System.out.println("Elevator REST Server started on port 8081!");
+        System.out.println("Elevator " + options.getElevator()
+                + ": floors 0-" + (options.getFloors() - 1)
+                + ", port " + options.getPort()
+                + ", central system " + options.getCentral() + ".");
+    }
+
+    private static void send(Context ctx, ElevatorApi.Response response) {
+        ctx.status(response.status()).json(response.body());
     }
 
     // Data received from the central system
