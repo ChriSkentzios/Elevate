@@ -14,11 +14,14 @@ class ElevatorApiTest {
 
     private ElevatorApi api;
 
+    // Πόσες φορές κλήθηκε η επιπλέον ενέργεια του reset.
+    private int resets;
+
     @BeforeEach
     void setUp() {
         // Ένα πρόγραμμα για τον ανελκυστήρα C, όροφοι 0-9.
         ElevatorRoute.configureSingle("C", 0, 9, 12);
-        api = new ElevatorApi("C");
+        api = new ElevatorApi("C", () -> resets++);
     }
 
     private static ElevatorRestServer.AssignmentRequest request(
@@ -112,6 +115,26 @@ class ElevatorApiTest {
     void testAssignmentWithSameFloorsIsRefused() {
         assertError("Start and destination floors must be different",
                 api.assign(request("C", "12", 4, 4)));
+    }
+
+    @Test
+    void testResetForgetsOldRequests() {
+        api.assign(request("C", "1", 5, 8));
+
+        ElevatorApi.Response response = api.reset();
+
+        assertEquals(200, response.status());
+        assertEquals(Map.of("status", "RESET_SUCCESS"), response.body());
+        assertEquals(1, resets);
+
+        Map<String, Object> status = api.status(null).body();
+        assertEquals(0, status.get("floor"));
+        assertEquals(List.of(), status.get("onboard"));
+        assertEquals(List.of(), status.get("stops"));
+
+        // Το κεντρικό ξαναρχίζει από το 1 μετά το δικό του reset.
+        assertEquals(202, api.assign(request("C", "1", 5, 8)).status());
+        api.reset();
     }
 
     @Test

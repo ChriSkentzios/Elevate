@@ -193,6 +193,19 @@ class EventSenderTest {
     }
 
     @Test
+    void testClearDropsEventsNotYetSent() {
+        EventSender sender = new EventSender(CENTRAL,
+                new ScriptedTransport(200), new RecordingSleeper(), 10);
+
+        sender.onEvent(PICKED_UP);
+        sender.onEvent(DROPPED_OFF);
+        sender.clear();
+        sender.onEvent(IDLE);
+
+        assertEquals(List.of(IDLE), sender.queuedEvents());
+    }
+
+    @Test
     void testFullQueueDropsTheOldestEvent() {
         EventSender sender = new EventSender(CENTRAL,
                 new ScriptedTransport(200), new RecordingSleeper(), 2);
