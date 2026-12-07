@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Cursor;
-import java.awt.event.KeyEvent;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,13 +14,14 @@ import java.util.function.Predicate;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextField;
 import javax.swing.text.JTextComponent;
 import org.junit.jupiter.api.Test;
 
 /**
  * Builds the contents of the window in a plain container, without a
- * window or a screen (the tests run with java.awt.headless), presses its
- * buttons and types keys, and reads what its labels show.
+ * window or a screen (the tests run with java.awt.headless), types in its
+ * field, presses its buttons, and reads what its labels show.
  *
  * <p>As in {@link DestinationScreenTest}, the calls to the service wait
  * in a {@link ManualBackgroundCaller} and time moves only on a
@@ -40,8 +40,8 @@ class DestinationPanelTest {
 
   private static final String EMPTY = " ";
 
-  private static final List<String> KEY_LABELS = List.of(
-      "1", "2", "3", "4", "5", "6", "7", "8", "9", "Del", "0", "Go");
+  private static final String NOT_A_NUMBER =
+      "\"abc\" is not a floor number. Please type a whole number.";
 
   /** Floors 0 to 2. */
   private final BuildingConfiguration building =
@@ -113,15 +113,20 @@ class DestinationPanelTest {
     return buttons;
   }
 
-  /** The keys of the keypad: every button but Exit. */
-  private List<JButton> keypadButtons() {
-    final List<JButton> keys = new ArrayList<>();
-    for (final JButton button : buttons()) {
-      if (!DestinationPanel.EXIT_KEY.equals(button.getText())) {
-        keys.add(button);
-      }
-    }
-    return keys;
+  /** The field the destination is typed in. */
+  private JTextField field() {
+    return (JTextField) find(
+        c -> DestinationPanel.ENTRY_NAME.equals(c.getName())).get(0);
+  }
+
+  /** Types the given text at the caret, as the user's keys do. */
+  private void type(final String text) {
+    field().replaceSelection(text);
+  }
+
+  /** Presses Enter in the field. */
+  private void enter() {
+    field().postActionEvent();
   }
 
   private JButton button(final String label) {
@@ -145,11 +150,6 @@ class DestinationPanelTest {
     return container.getComponent(0).getCursor().getType();
   }
 
-  private KeyEvent typedKey(final char key) {
-    return new KeyEvent(container, KeyEvent.KEY_TYPED, 0L, 0,
-        KeyEvent.VK_UNDEFINED, key);
-  }
-
   @Test
   void panelIsAddedToTheGivenContainer() {
     panel();
@@ -164,145 +164,178 @@ class DestinationPanelTest {
   }
 
   @Test
-  void newPanelShowsPromptAndEmptyLabels() {
+  void newPanelShowsPromptEmptyFieldAndEmptyLabels() {
     panel();
     assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
-    assertEquals(EMPTY, text(DestinationPanel.ENTRY_NAME));
+    assertEquals("", text(DestinationPanel.ENTRY_NAME));
     assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
+    assertTrue(field().isEnabled());
+    assertTrue(field().isEditable());
     assertEquals(Cursor.DEFAULT_CURSOR, cursorType());
   }
 
   @Test
-  void keypadHasTheTenDigitsDeleteAndGo() {
-    panel();
+  void onlyButtonsAreGoAndExitWithNoFloorOrDigitButtons() {
+    panel(new BuildingConfiguration(0, 200), new MockAssignmentService(2));
     final List<String> labels = new ArrayList<>();
-    for (final JButton button : keypadButtons()) {
+    for (final JButton button : buttons()) {
       labels.add(button.getText());
     }
-    assertEquals(KEY_LABELS, labels);
+    assertEquals(List.of("Go", "Exit"), labels);
   }
 
   @Test
-  void clickedDigitsAreShownAsTheDestination() {
+  void typedTextIsShownInTheField() {
     panel(new BuildingConfiguration(0, 200), new MockAssignmentService(2));
-    click("1", "2", "5");
+    type("125");
     assertEquals("125", text(DestinationPanel.ENTRY_NAME));
   }
 
   @Test
-  void clickingDeleteRemovesTheLastDigit() {
-    panel(new BuildingConfiguration(0, 200), new MockAssignmentService(2));
-    click("1", "2", "Del");
-    assertEquals("1", text(DestinationPanel.ENTRY_NAME));
+  void fieldTakesAtMostNineCharacters() {
+    panel();
+    type("123456789");
+    type("0");
+    assertEquals("123456789", text(DestinationPanel.ENTRY_NAME));
+  }
+
+  @Test
+  void pastedTextLongerThanTheLimitIsRefusedWhole() {
+    panel();
+    type("1234567890");
+    assertEquals("", text(DestinationPanel.ENTRY_NAME));
   }
 
   @Test
   void clickingGoShowsAssignedElevatorLetterAndMessage() {
     panel();
-    click("2", "Go");
+    type("2");
+    click("Go");
     caller.runNext();
     assertEquals("A", text(DestinationPanel.ELEVATOR_NAME));
     assertEquals("Take elevator A.", text(DestinationPanel.MESSAGE_NAME));
   }
 
   @Test
-  void keysAreOffWithWaitCursorWhileRequestIsInProgress() {
+  void enterInTheFieldAsksForAnElevator() {
     panel();
-    click("2", "Go");
-    for (final JButton button : keypadButtons()) {
-      assertFalse(button.isEnabled(), button.getText());
-    }
-    assertEquals(Cursor.WAIT_CURSOR, cursorType());
-  }
-
-  @Test
-  void clickingKeyThatIsOffDoesNothing() {
-    panel();
-    click("2", "Go", "1", "Go");
-    assertEquals("2", text(DestinationPanel.ENTRY_NAME));
-    assertEquals(1, caller.pendingCount());
-  }
-
-  @Test
-  void keysAreOnWithDefaultCursorOnceTheAnswerArrives() {
-    panel();
-    click("2", "Go");
-    caller.runNext();
-    for (final JButton button : keypadButtons()) {
-      assertTrue(button.isEnabled(), button.getText());
-    }
-    assertEquals(Cursor.DEFAULT_CURSOR, cursorType());
-  }
-
-  @Test
-  void waitMessageIsShownWithKeysOffWhileTheRequestWaits() {
-    panel(building, new MockAssignmentService(2, 3));
-    click("2", "Go");
-    caller.runNext();
-    assertEquals(WAIT, text(DestinationPanel.MESSAGE_NAME));
-    assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
-    assertFalse(button("Go").isEnabled());
-  }
-
-  @Test
-  void notRespondingIsShownWhenTheServiceDoesNotAnswer() {
-    panel(building, new MockAssignmentService(2).failOnRequest(1));
-    click("2", "Go");
-    caller.runNext();
-    assertEquals(NOT_RESPONDING, text(DestinationPanel.MESSAGE_NAME));
-    assertTrue(button("Go").isEnabled());
-  }
-
-  @Test
-  void labelsAreEmptiedWhenTheScreenClears() {
-    panel();
-    click("2", "Go");
-    caller.runNext();
-    scheduler.advance(Duration.ofSeconds(10));
-    assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
-    assertEquals(EMPTY, text(DestinationPanel.ENTRY_NAME));
-    assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
-  }
-
-  @Test
-  void typedDigitAndEnterAskForAnElevator() {
-    final DestinationPanel panel = panel();
-    assertTrue(panel.typed(typedKey('2')));
-    assertTrue(panel.typed(typedKey('\n')));
+    type("2");
+    enter();
     caller.runNext();
     assertEquals("Take elevator A.", text(DestinationPanel.MESSAGE_NAME));
   }
 
   @Test
-  void typedBackspaceRemovesTheLastDigit() {
-    final DestinationPanel panel =
-        panel(new BuildingConfiguration(0, 200), new MockAssignmentService(2));
-    panel.typed(typedKey('1'));
-    panel.typed(typedKey('2'));
-    assertTrue(panel.typed(typedKey('\b')));
-    assertEquals("1", text(DestinationPanel.ENTRY_NAME));
-  }
-
-  @Test
-  void otherTypedKeyIsLeftForTheOtherComponents() {
-    final DestinationPanel panel = panel();
-    assertFalse(panel.typed(typedKey('a')));
-    assertEquals(EMPTY, text(DestinationPanel.ENTRY_NAME));
-  }
-
-  @Test
-  void keyPressedOrReleasedEventIsNotUsed() {
-    final DestinationPanel panel = panel();
-    final KeyEvent pressed = new KeyEvent(container, KeyEvent.KEY_PRESSED,
-        0L, 0, KeyEvent.VK_2, '2');
-    assertFalse(panel.typed(pressed));
-    assertEquals(EMPTY, text(DestinationPanel.ENTRY_NAME));
-  }
-
-  @Test
-  void exitButtonIsShownApartFromTheKeypad() {
+  void textThatIsNoNumberShowsTheConsoleMessage() {
     panel();
-    assertEquals(KEY_LABELS.size() + 1, buttons().size());
+    type("abc");
+    click("Go");
+    assertEquals(NOT_A_NUMBER, text(DestinationPanel.MESSAGE_NAME));
+    assertEquals(0, caller.pendingCount());
+  }
+
+  @Test
+  void floorOutOfRangeShowsItsMessage() {
+    panel();
+    type("-1");
+    enter();
+    assertEquals("Floor -1 is out of range (0 to 2).",
+        text(DestinationPanel.MESSAGE_NAME));
+  }
+
+  @Test
+  void inputIsOffWithWaitCursorWhileRequestIsInProgress() {
+    panel();
+    type("2");
+    click("Go");
+    assertFalse(field().isEnabled());
+    assertFalse(button("Go").isEnabled());
+    assertEquals(Cursor.WAIT_CURSOR, cursorType());
+  }
+
+  @Test
+  void goAndEnterThatAreOffDoNothing() {
+    panel();
+    type("2");
+    click("Go");
+    click("Go");
+    enter();
+    assertEquals("2", text(DestinationPanel.ENTRY_NAME));
+    assertEquals(1, caller.pendingCount());
+  }
+
+  @Test
+  void inputIsOnWithDefaultCursorOnceTheAnswerArrives() {
+    panel();
+    type("2");
+    click("Go");
+    caller.runNext();
+    assertTrue(field().isEnabled());
+    assertTrue(button("Go").isEnabled());
+    assertEquals(Cursor.DEFAULT_CURSOR, cursorType());
+  }
+
+  @Test
+  void destinationIsSelectedWhileTheResultIsShown() {
+    panel();
+    type("2");
+    click("Go");
+    caller.runNext();
+    assertEquals("2", field().getSelectedText());
+  }
+
+  @Test
+  void typingAfterResultReplacesTheDestinationAndClearsTheResult() {
+    panel();
+    type("2");
+    click("Go");
+    caller.runNext();
+    type("1");
+    assertEquals("1", text(DestinationPanel.ENTRY_NAME));
+    assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
+    assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
+    assertEquals(0, scheduler.pendingCount());
+  }
+
+  @Test
+  void waitMessageIsShownWithInputOffWhileTheRequestWaits() {
+    panel(building, new MockAssignmentService(2, 3));
+    type("2");
+    click("Go");
+    caller.runNext();
+    assertEquals(WAIT, text(DestinationPanel.MESSAGE_NAME));
+    assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
+    assertFalse(button("Go").isEnabled());
+    assertFalse(field().isEnabled());
+  }
+
+  @Test
+  void notRespondingIsShownWhenTheServiceDoesNotAnswer() {
+    panel(building, new MockAssignmentService(2).failOnRequest(1));
+    type("2");
+    click("Go");
+    caller.runNext();
+    assertEquals(NOT_RESPONDING, text(DestinationPanel.MESSAGE_NAME));
+    assertEquals("2", text(DestinationPanel.ENTRY_NAME));
+    assertTrue(button("Go").isEnabled());
+  }
+
+  @Test
+  void fieldAndLabelsAreEmptiedWhenTheScreenClears() {
+    panel();
+    type("2");
+    click("Go");
+    caller.runNext();
+    scheduler.advance(Duration.ofSeconds(10));
+    assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
+    assertEquals("", text(DestinationPanel.ENTRY_NAME));
+    assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
+    assertTrue(field().isEnabled());
+  }
+
+  @Test
+  void exitButtonIsThereAndOn() {
+    panel();
     assertTrue(button("Exit").isEnabled());
     assertEquals(0, exitRequests);
   }
@@ -317,7 +350,8 @@ class DestinationPanelTest {
   @Test
   void clickingExitDoesNotChangeWhatIsShown() {
     panel();
-    click("2", "Exit");
+    type("2");
+    click("Exit");
     assertEquals("2", text(DestinationPanel.ENTRY_NAME));
     assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
     assertEquals(0, caller.pendingCount());
@@ -326,7 +360,8 @@ class DestinationPanelTest {
   @Test
   void exitStaysOnAndWorksWhileRequestIsInProgress() {
     panel();
-    click("2", "Go");
+    type("2");
+    click("Go");
     assertTrue(button("Exit").isEnabled());
     click("Exit");
     assertEquals(1, exitRequests);
@@ -335,7 +370,8 @@ class DestinationPanelTest {
   @Test
   void exitStaysOnWhileTheRequestWaits() {
     panel(building, new MockAssignmentService(2, 3));
-    click("2", "Go");
+    type("2");
+    click("Go");
     caller.runNext();
     assertEquals(WAIT, text(DestinationPanel.MESSAGE_NAME));
     assertTrue(button("Exit").isEnabled());

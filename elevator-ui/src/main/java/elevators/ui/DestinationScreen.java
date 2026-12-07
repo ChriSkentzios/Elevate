@@ -1,23 +1,26 @@
 package elevators.ui;
 
 import java.time.Duration;
+import java.util.Objects;
 
 /**
  * What the graphical interface at one installation floor shows and does,
- * without any Swing: the user types a destination on a keypad, presses
- * Go, and is shown the letter of the elevator to take.
+ * without any Swing: the user types the destination floor, presses Go
+ * or Enter, and is shown the letter of the elevator to take. There are
+ * no buttons for the floors or the digits: the floor is typed, as in the
+ * console.
  *
  * <p>It behaves as {@link ConsoleUserInterface} does and shows the same
  * messages. If no elevator is free, the user is asked to wait and the
  * status of the request is checked {@link #STATUS_CHECK_INTERVAL} after
- * each answer, for as long as it takes; the keypad stays off meanwhile,
+ * each answer, for as long as it takes; the input stays off meanwhile,
  * because the same user is still at the screen. If the service does not
  * answer, the user is told so, the destination stays on the screen and
  * pressing Go again tries again. The request code is never shown.
  *
  * <p>{@link #RESULT_DISPLAY_TIME} after a result the screen clears for the
- * next user. A key pressed before then clears it at once, so the next user
- * never has to wait for it.
+ * next user. Typing before then clears it at once, so the next user never
+ * has to wait for it.
  *
  * <p>The service is never called from here: every call goes through the
  * {@link BackgroundCaller}, and every pause through the {@link Scheduler}.
@@ -27,7 +30,7 @@ import java.time.Duration;
  * <p>Not thread-safe. Every method, and every listener given to the caller
  * and the scheduler, must run on one thread: in the window, the Swing
  * event dispatch thread. At most one call is in progress at a time,
- * because the keypad is off until its outcome arrives.
+ * because the input is off until its outcome arrives.
  */
 public final class DestinationScreen {
 
@@ -49,7 +52,11 @@ public final class DestinationScreen {
   static final String NOT_RESPONDING_MESSAGE =
       "The elevator system is not responding. Please try again.";
 
-  private static final int LARGEST_DIGIT = 9;
+  /**
+   * The most characters the entry field takes: more than any floor
+   * number needs, and few enough that every number fits an int.
+   */
+  static final int MAX_ENTRY_LENGTH = 9;
 
   /** Where the screen stands; it decides what a key press does. */
   private enum Phase {
@@ -77,12 +84,9 @@ public final class DestinationScreen {
   /** Told after every change of what the screen shows. */
   private final Runnable listener;
 
-  /** How many digits the highest floor has; longer entries are cut. */
-  private final int maxDigits;
-
   private Phase phase = Phase.TYPING;
 
-  /** The digits typed so far; empty if none. */
+  /** The text typed so far, as typed; empty if none. */
   private String entry = "";
 
   private String message = PROMPT;
@@ -97,8 +101,7 @@ public final class DestinationScreen {
    * Creates the screen of one installation floor.
    *
    * @param floor The installation floor of this screen.
-   * @param buildingConfig The building's floor bounds. Floors below 0
-   *     cannot be typed on the keypad.
+   * @param buildingConfig The building's floor bounds.
    * @param service The service that assigns elevators.
    * @param backgroundCaller Runs the calls to the service.
    * @param timer Runs the status checks and the clearing later.
@@ -116,7 +119,6 @@ public final class DestinationScreen {
     this.caller = backgroundCaller;
     this.scheduler = timer;
     this.listener = changeListener;
-    this.maxDigits = String.valueOf(buildingConfig.getHighestFloor()).length();
   }
 
   /**
@@ -134,7 +136,7 @@ public final class DestinationScreen {
   /**
    * Returns the destination typed so far.
    *
-   * @return The digits, or an empty text if none are typed.
+   * @return The text as typed, or an empty text if none is typed.
    */
   public String entry() {
     return entry;
@@ -160,74 +162,62 @@ public final class DestinationScreen {
   }
 
   /**
-   * Tells whether the keypad works. It is off while a call is in progress
-   * and while a waiting request is being checked.
+   * Tells whether the entry and Go work. They are off while a call is in
+   * progress and while a waiting request is being checked.
    *
-   * @return True if key presses are served, false if they are ignored.
+   * @return True if typing and Go are served, false if they are ignored.
    */
   public boolean isInputEnabled() {
     return phase != Phase.BUSY;
   }
 
   /**
-   * Adds a digit to the destination. After a result, the first digit
-   * clears the screen and starts a new destination. A leading 0 is
-   * replaced; a digit beyond the length of the highest floor is ignored.
+   * Tells whether a result or a message is shown until the screen clears.
+   * The window then selects the text typed, so the next user's typing
+   * replaces it.
    *
-   * @param digit The digit pressed, 0 to 9.
-   * @throws IllegalArgumentException If digit is not between 0 and 9.
+   * @return True while a result is shown.
    */
-  public void pressDigit(final int digit) {
-    if (digit < 0 || digit > LARGEST_DIGIT) {
-      throw new IllegalArgumentException(
-          "A digit is 0 to " + LARGEST_DIGIT + ", was " + digit + ".");
-    }
+  public boolean isShowingResult() {
+    return phase == Phase.SHOWING;
+  }
+
+  /**
+   * Takes the text now typed as the destination. While a result is shown,
+   * typing clears the screen and starts a new destination. Ignored while
+   * a call is in progress.
+   *
+   * @param text Everything typed in the entry, not only the last key.
+   */
+  public void type(final String text) {
+    Objects.requireNonNull(text, "text");
     if (phase == Phase.BUSY) {
       return;
     }
     if (phase == Phase.SHOWING) {
       clear();
     }
-    if (entry.equals("0")) {
-      entry = "";
-    }
-    if (entry.length() < maxDigits) {
-      entry = entry + digit;
-    }
+    entry = text;
     listener.run();
   }
 
   /**
-   * Removes the last digit of the destination. After a result, it clears
-   * the screen instead.
+   * Asks for an elevator to the destination typed (Go or Enter). Spaces
+   * around it are ignored, and nothing happens if nothing else is typed.
+   * Text that is not a whole number, a floor outside the building and the
+   * floor of the screen are refused at once, with the console's messages,
+   * without calling the service.
    */
-  public void pressDelete() {
-    if (phase == Phase.BUSY) {
-      return;
-    }
-    if (phase == Phase.SHOWING) {
-      clear();
-    } else if (!entry.isEmpty()) {
-      entry = entry.substring(0, entry.length() - 1);
-    }
-    listener.run();
-  }
-
-  /**
-   * Asks for an elevator to the destination typed. Does nothing if no
-   * destination is typed. A floor outside the building or the floor of the
-   * screen is refused at once, without calling the service.
-   */
-  public void pressCall() {
-    if (phase == Phase.BUSY || entry.isEmpty()) {
+  public void submit() {
+    final String typed = entry.trim();
+    if (phase == Phase.BUSY || typed.isEmpty()) {
       return;
     }
     cancelPendingClear();
     final AssignmentRequest request;
     try {
-      // Only digits, at most three: always a number.
-      request = AssignmentRequest.of(
-          installationFloor, Integer.parseInt(entry), building);
+      request = AssignmentRequest.of(installationFloor,
+          ConsoleUserInterface.parseFloor(typed), building);
     } catch (final ElevatorRequestException e) {
       show(e.getMessage(), "");
       return;

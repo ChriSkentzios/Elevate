@@ -60,7 +60,8 @@ The window is tested the same way, without a screen (see
 runs it) and a `ManualScheduler` (a clock that moves only when the test
 moves it). The contents of the window, `DestinationPanel`, are only
 components, which can be made without a screen: the tests build the panel
-in a plain container, click its buttons, type keys and read its labels.
+in a plain container, type in its field, click its buttons and read its
+labels.
 `Main.run` has a third form that takes the launcher of the window, so
 `--gui` is tested with one that only records what it was asked to open.
 
@@ -106,7 +107,7 @@ Not covered by the unit tests, on purpose:
   tested `DestinationPanel` in it, passes it the keyboard and shows the
   Yes/No question of Exit. A window or a question cannot be shown
   without a screen, and the tests have none. That the Exit button is
-  there, asks to close the program and works while the keypad is off is
+  there, asks to close the program and works while the input is off is
   tested in `DestinationPanelTest`.
 - `SwingTimerScheduler`, a few lines around a `javax.swing.Timer`: a test
   of it would have to wait for real time to pass, which the tests never
@@ -268,8 +269,8 @@ Goodbye.
 | `BuildingConfiguration` | Floor bounds; validates floors                           |
 | `ElevatorRequestException` | A request could not be served (shown to the user)     |
 | `ServiceUnavailableException` | The service could not be reached or did not answer; carries the cause (not shown to the user) |
-| `DestinationScreen`     | What the window shows and does, without Swing: keypad entry, request, waiting, messages, clearing for the next user |
-| `DestinationPanel`      | The contents of the window (Swing components, no window): keypad, labels and Exit button; passes key presses to `DestinationScreen`, redraws from it |
+| `DestinationScreen`     | What the window shows and does, without Swing: typed entry, checks, request, waiting, messages, clearing for the next user |
+| `DestinationPanel`      | The contents of the window (Swing components, no window): entry field, Go, labels and Exit button; passes what is typed to `DestinationScreen`, redraws from it |
 | `SwingUserInterface`    | The window: puts a `DestinationPanel` in a `JFrame`, passes it the keyboard, asks Yes/No before Exit closes the program |
 | `BackgroundCaller`      | Interface: make a call to the service on another thread and hand its outcome back (lets the tests run each call by hand) |
 | `SwingWorkerCaller`     | The real `BackgroundCaller`, with a `SwingWorker`             |
@@ -329,12 +330,7 @@ throw `InterruptedException`, and the console code was not to change.
 +---------------------------------------------------+
 |  Elevator interface - floor 0 (floors 0 to 199).  |
 |                                                   |
-|              Destination: [ 125 ]                 |
-|                                                   |
-|              [ 1 ]  [ 2 ]  [ 3 ]                  |
-|              [ 4 ]  [ 5 ]  [ 6 ]                  |
-|              [ 7 ]  [ 8 ]  [ 9 ]                  |
-|              [Del]  [ 0 ]  [Go ]                  |
+|          Destination floor: [ 125 ]  [Go]         |
 |                                                   |
 |                       A                           |
 |              Take elevator A.                     |
@@ -342,14 +338,16 @@ throw `InterruptedException`, and the console code was not to change.
 +---------------------------------------------------+
 ```
 
-The destination is typed on a keypad, or with the digits, Backspace and
-Enter of the keyboard, so the same window serves 3 floors and 200: the
-entry takes as many digits as the highest floor has. Buttons per floor
-would not fit 200 floors, and a free text field would need a full
-keyboard at the floor. Since only digits can be typed, the console's
-"is not a floor number" message never appears in the window. Floors are
-checked with `AssignmentRequest` and `BuildingConfiguration`, as in the
-console, so the messages are the same.
+There are no buttons for the floors or the digits: the user types the
+destination floor in the field with the keyboard and presses Go or Enter,
+as in the console. The field takes at most 9 characters, more than any
+floor number needs. What is typed is checked as in the console, with the
+same messages: spaces around it are ignored, text that is not a whole
+number gets "is not a floor number", and the floor is checked with
+`AssignmentRequest` and `BuildingConfiguration` (out of range, already
+on the floor) without calling the central system. The console's parsing
+(`ConsoleUserInterface.parseFloor`) is used for it, so the two cannot
+drift apart.
 
 It behaves as the console does and shows the same messages:
 
@@ -357,23 +355,24 @@ It behaves as the console does and shows the same messages:
   X.".
 - If no elevator is free, the wait message is shown and the request's
   status is checked 2 s after each answer, for as long as it takes; the
-  keypad stays off meanwhile. The request code is never shown.
+  field and Go stay off meanwhile. The request code is never shown.
 - If the service does not answer, on the request or while waiting, "The
   elevator system is not responding. Please try again." is shown, the
-  keypad works again and the destination stays typed: Go tries again.
+  field works again and the destination stays typed: Go tries again.
 - A refusal (out of range, already on the floor, refused by the central
   system) shows its message.
 - 10 s after a result (`RESULT_DISPLAY_TIME`) the screen clears for the
-  next user. A key pressed before then clears it at once, so the next
+  next user. Typing before then clears it at once, so the next
   user never waits for it and a longer time costs nothing, while a
   shorter one could leave a slow reader without their letter.
-- The Exit button, apart from the keypad, asks "Close the elevator
-  interface?" with Yes and No; Yes ends the program with exit code 0, as
+- While a result is shown, the destination in the field is selected,
+  so what the next user types replaces it.
+- The Exit button asks "Close the elevator interface?" with Yes and No; Yes ends the program with exit code 0, as
   "quit" does in the console. The question is there because the screen
   stands at the floor, where a passenger could touch Exit by mistake and
   close the station for everyone; No is the default answer, so an Enter
   pressed by mistake does not close it either. Exit works even while the
-  keypad is off, so the program can always be closed.
+  input is off, so the program can always be closed.
 - Closing the window with its close button also ends the program with
   exit code 0.
 
@@ -387,10 +386,10 @@ It behaves as the console does and shows the same messages:
 - The pauses are `javax.swing.Timer`s, which fire on the EDT. All they do
   there is start the next call, again through the `BackgroundCaller`.
   So the EDT only changes texts and starts timers.
-- Everything that touches `DestinationScreen` (key presses, `done()`,
+- Everything that touches `DestinationScreen` (typing, Go, `done()`,
   timers) runs on the EDT, so it needs no locking.
-- At most one call is in progress at a time: the keypad is off, and key
-  presses are ignored, until its outcome has arrived. So the simulated
+- At most one call is in progress at a time: the field and Go are off,
+  and typing and Go are ignored, until its outcome has arrived. So the simulated
   service, which is not thread-safe, is never called by two threads at
   once.
 - The timer does not repeat: the next status check is scheduled only
@@ -398,7 +397,7 @@ It behaves as the console does and shows the same messages:
   checks. A slow central system cannot pile checks up.
 - If the service throws an exception it was not expected to (a
   `RuntimeException`), the console would end, but the window would keep
-  its keypad off for good. `SwingWorkerCaller` hands it on as a
+  its input off for good. `SwingWorkerCaller` hands it on as a
   `ServiceUnavailableException`, so the user is told that the system
   does not respond and can try again. An `Error` is thrown again.
 
@@ -409,8 +408,9 @@ and hands the outcome over on the EDT. Its tests wait for the outcome
 with a latch; the latch's 10 s limit is only a safety net, so that a
 broken caller fails the test instead of hanging the build.
 
-`DestinationPanelTest` checks that the keys are off, with a wait cursor,
-while a call is in progress, and on again once its outcome has arrived.
+`DestinationPanelTest` checks that the field and Go are off, with a wait
+cursor, while a call is in progress, and on again once its outcome has
+arrived, and that the window has no buttons but Go and Exit.
 
 ### Checked by hand
 
