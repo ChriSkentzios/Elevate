@@ -448,9 +448,10 @@ class CentralCostRestServerTest {
         service.newRequest(0, 2);
         service.handleEvent("A", "IDLE", null, 2);
 
-        service.reset();
+        assertEquals(java.util.List.of(), service.reset());
 
         assertEquals(1, dispatcher.cleared);
+        assertEquals(1, dispatcher.elevatorResets);
         assertEquals("[]", service.allRequestsJson());
         assertTrue(WaitingQueue.EmptyQueue());
         assertEquals(0, ElevatorAvailability.getPeople(0));
@@ -459,6 +460,20 @@ class CentralCostRestServerTest {
         CentralCostRestServer.RequestRecord record = service.newRequest(0, 2);
         assertEquals(1, record.requestId);
         assertEquals("A", record.elevator);
+    }
+
+    @Test
+    void shouldStartAgainEvenIfAnElevatorWasNotReset() {
+
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        dispatcher.notReset = java.util.List.of("B");
+        service = new CentralCostRestServer.RequestService(2, 3, dispatcher);
+        service.newRequest(0, 2);
+
+        assertEquals(java.util.List.of("B"), service.reset());
+
+        assertEquals("[]", service.allRequestsJson());
+        assertEquals(1, service.newRequest(0, 2).requestId);
     }
 
     // Κρατά τις αναθέσεις αντί να τις στέλνει.
@@ -474,6 +489,16 @@ class CentralCostRestServerTest {
         @Override
         public void clear() {
             cleared++;
+        }
+
+        // Οι ανελκυστήρες που «δεν απαντούν» στο reset.
+        java.util.List<String> notReset = java.util.List.of();
+        int elevatorResets;
+
+        @Override
+        public java.util.List<String> resetElevators() {
+            elevatorResets++;
+            return notReset;
         }
     }
 
