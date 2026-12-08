@@ -55,7 +55,7 @@ class EvaluationOptionsTest {
   }
 
   @Test
-  void otherScenarioIsAFile() {
+  void otherScenarioIsFile() {
     final EvaluationOptions o = parse("--scenario", "peak.csv");
 
     assertNull(o.profile());
@@ -84,7 +84,7 @@ class EvaluationOptionsTest {
   }
 
   @Test
-  void generatorOptionsAreNotForAFile() {
+  void generatorOptionsAreNotForFile() {
     assertEquals("--passengers, --interval and --seed are for morning, "
         + "evening and random, not for a scenario file.",
         error("--scenario", "x.csv", "--passengers", "3"));

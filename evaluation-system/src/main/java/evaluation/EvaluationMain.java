@@ -277,7 +277,7 @@ public final class EvaluationMain {
 
   private static String scenarioName(final EvaluationOptions options) {
     if (options.profile() == null) {
-      return Path.of(options.scenarioFile()).getFileName().toString();
+      return fileName(options.scenarioFile());
     }
     return options.profile().cliName() + " (seed " + options.seed() + ", "
         + options.passengers() + " passengers, one every "
@@ -300,10 +300,15 @@ public final class EvaluationMain {
     }
     final String name = (options.profile() != null)
         ? options.profile().cliName()
-        : stripExtension(Path.of(options.scenarioFile()).getFileName()
-            .toString());
+        : stripExtension(fileName(options.scenarioFile()));
     return RESULTS_FOLDER + "/" + name + "-"
         + FILE_TIME.format(LocalDateTime.now(clock));
+  }
+
+  /** The last part of a path, e.g. my.csv of scenarios/my.csv. */
+  private static String fileName(final String path) {
+    final Path name = Path.of(path).getFileName();
+    return (name == null) ? path : name.toString();
   }
 
   private static String stripExtension(final String fileName) {

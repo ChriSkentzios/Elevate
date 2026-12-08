@@ -20,7 +20,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Runs one scenario against the central system:
+ * Runs one scenario against the central system.
+ *
+ * <p>The steps are:
  *
  * <ol>
  *   <li>checks that every floor of the scenario exists in the building;

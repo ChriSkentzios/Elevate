@@ -102,7 +102,7 @@ class EvaluationMainTest {
   }
 
   @Test
-  void fullRunOfAGeneratedScenarioWritesTheResults(@TempDir final Path dir)
+  void fullRunOfGeneratedScenarioWritesTheResults(@TempDir final Path dir)
       throws Exception {
     final TestEnvironment env = new TestEnvironment(new BuildingConfig(10, 2));
     final Path base = dir.resolve("run");
@@ -127,7 +127,7 @@ class EvaluationMainTest {
   }
 
   @Test
-  void fullRunOfAScenarioFile(@TempDir final Path dir) throws Exception {
+  void fullRunOfScenarioFile(@TempDir final Path dir) throws Exception {
     final Path file = dir.resolve("my.csv");
     Files.writeString(file, "timeMs,startFloor,destinationFloor\n"
         + "0,0,2\n1500,2,0\n");

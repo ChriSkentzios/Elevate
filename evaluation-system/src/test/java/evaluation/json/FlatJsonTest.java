@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 class FlatJsonTest {
 
   @Test
-  void readsAFlatObject() throws Exception {
+  void readsFlatObject() throws Exception {
     final Map<String, Object> json = FlatJson.parseObject(
         "{\"a\": \"x\\\"y\", \"b\": -12, \"c\": true, \"d\": null, "
         + "\"e\": \"\\u0391\"}");
