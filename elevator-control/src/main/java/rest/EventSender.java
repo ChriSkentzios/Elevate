@@ -106,6 +106,14 @@ public class EventSender implements ElevatorEventListener {
         }
     }
 
+    // POST /reset: πετά τα γεγονότα που δεν έχουν σταλεί ακόμα, ώστε να
+    // μη φτάσουν γεγονότα παλιών αιτημάτων μετά το reset.
+    public void clear() {
+        synchronized (queue) {
+            queue.clear();
+        }
+    }
+
     // Τα γεγονότα που περιμένουν ακόμα, με τη σειρά τους.
     List<ElevatorEvent> queuedEvents() {
         synchronized (queue) {

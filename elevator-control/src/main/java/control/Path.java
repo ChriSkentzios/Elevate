@@ -1,18 +1,22 @@
 package control;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 public class Path {
 
     private static final long FLOOR_TRAVEL_TIME = 1900;
     private static final long DOOR_OPEN_TIME = 3000;
 
-    private static final Set<Elevator> activeElevators =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    // Πόσο περιμένει το reset να σταματήσει το νήμα κίνησης.
+    private static final long RESET_WAIT_TIME = 5000;
+
+    // Οι ανελκυστήρες που κινούνται, με το νήμα κίνησης του καθενός, ώστε
+    // το reset να μπορεί να το σταματήσει.
+    private static final Map<Elevator, Thread> activeElevators =
+            new IdentityHashMap<>();
 
     // Ποιος μαθαίνει τα γεγονότα (PICKED_UP, DROPPED_OFF, IDLE).
     // Προεπιλογή: κανείς.
@@ -40,7 +44,7 @@ public class Path {
     private static void startWorkerIfNeeded(Elevator elevator) {
         synchronized (Path.class) {
             synchronized (elevator) {
-                if (activeElevators.contains(elevator)) {
+                if (activeElevators.containsKey(elevator)) {
                     return;
                 }
 
@@ -48,12 +52,11 @@ public class Path {
                     return;
                 }
 
-                activeElevators.add(elevator);
-
                 Thread worker = new Thread(
                         () -> processRequests(elevator)
                 );
 
+                activeElevators.put(elevator, worker);
                 worker.start();
             }
         }
@@ -109,10 +112,65 @@ public class Path {
                 }
             }
 
+            // Η διακοπή έρχεται μόνο από το reset, οπότε δεν είναι σφάλμα.
+            if (Thread.currentThread().isInterrupted()) {
+                System.out.println(
+                        "Elevator " + elevator.getElevatorName()
+                                + " was reset."
+                );
+                return;
+            }
+
             System.err.println(
                     "Elevator " + elevator.getElevatorName()
                             + " stopped: " + exception.getMessage()
             );
+        }
+    }
+
+    // POST /reset: σταματά το νήμα κίνησης, αν υπάρχει, και μετά ο
+    // ανελκυστήρας ξεκινά από την αρχή. Έτσι δεν βγαίνει κανένα γεγονός
+    // για τα παλιά αιτήματα μετά το reset. IllegalStateException αν το
+    // νήμα δεν σταματήσει εγκαίρως.
+    public static void reset(Elevator elevator) {
+
+        if (elevator == null) {
+            throw new IllegalArgumentException(
+                    "Elevator cannot be null"
+            );
+        }
+
+        Thread worker;
+
+        synchronized (Path.class) {
+            worker = activeElevators.get(elevator);
+        }
+
+        if (worker != null) {
+            worker.interrupt();
+
+            try {
+                worker.join(RESET_WAIT_TIME);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+
+                throw new IllegalStateException(
+                        "Reset was interrupted", exception
+                );
+            }
+
+            if (worker.isAlive()) {
+                throw new IllegalStateException(
+                        "Elevator " + elevator.getElevatorName()
+                                + " did not stop in time"
+                );
+            }
+        }
+
+        synchronized (Path.class) {
+            synchronized (elevator) {
+                elevator.reset();
+            }
         }
     }
 

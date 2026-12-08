@@ -2,6 +2,7 @@ package rest;
 
 import control.Elevator;
 import control.ElevatorRoute;
+import control.Path;
 import control.Stop;
 
 import java.time.Instant;
@@ -23,8 +24,16 @@ public class ElevatorApi {
     // Ο ανελκυστήρας αυτού του προγράμματος.
     private final String elevatorName;
 
+    // Τι άλλο γίνεται στο reset, π.χ. άδειασμα της ουράς γεγονότων.
+    private final Runnable onReset;
+
     public ElevatorApi(String elevatorName) {
+        this(elevatorName, () -> { });
+    }
+
+    public ElevatorApi(String elevatorName, Runnable onReset) {
         this.elevatorName = elevatorName;
+        this.onReset = onReset;
     }
 
     // GET /status. Χωρίς ?elevator= δείχνει τον ανελκυστήρα αυτού του
@@ -76,6 +85,36 @@ public class ElevatorApi {
         body.put("requestId", request.requestId);
 
         return new Response(202, body);
+    }
+
+    // POST /reset: ο ανελκυστήρας σταματά, ξεχνά επιβάτες και στάσεις,
+    // επιστρέφει στον κατώτερο όροφο και πετά τα γεγονότα που δεν έχουν
+    // σταλεί, ώστε το κεντρικό να μπορεί να ξαναρχίσει από το id 1.
+    // 503 αν το νήμα κίνησης δεν σταμάτησε εγκαίρως.
+    public Response reset() {
+        Elevator elevator;
+
+        try {
+            elevator = ElevatorRoute.getElevator(elevatorName);
+        } catch (IllegalArgumentException e) {
+            return error(e.getMessage());
+        }
+
+        try {
+            Path.reset(elevator);
+        } catch (IllegalStateException e) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("error", e.getMessage());
+
+            return new Response(503, body);
+        }
+
+        onReset.run();
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", "RESET_SUCCESS");
+
+        return new Response(200, body);
     }
 
     // 400 με σώμα {"error": "..."}, όπως ορίζει η σύμβαση REST.
