@@ -133,15 +133,40 @@ public class ElevatorRoute {
 
         synchronized (selectedElevator) {
 
-            // Αποφεύγουμε την καταχώριση ίδιου αιτήματος δύο φορές.
-            for (Stop stop : selectedElevator.getStops()) {
-                if (stop.getPickUp().contains(requestId)
-                        || stop.getDropOff().contains(requestId)) {
+            // Αποφεύγουμε την καταχώριση ίδιου αιτήματος δύο φορές. Αν
+            // ξανάρθει το ίδιο αίτημα με τους ίδιους ορόφους (επανάληψη
+            // του κεντρικού επειδή άργησε η απάντηση), το δεχόμαστε χωρίς
+            // να αλλάξει τίποτα· με άλλους ορόφους είναι λάθος. Για
+            // επιβάτη που έχει ήδη μπει, ελέγχεται μόνο ο προορισμός.
+            boolean known =
+                    selectedElevator.getOnboard().contains(requestId);
+            boolean sameFloors = true;
 
+            for (Stop stop : selectedElevator.getStops()) {
+                if (stop.getPickUp().contains(requestId)) {
+                    known = true;
+                    sameFloors &= stop.getFloor() == startFloor;
+                }
+
+                if (stop.getDropOff().contains(requestId)) {
+                    known = true;
+                    sameFloors &= stop.getFloor() == destFloor;
+                }
+            }
+
+            if (known) {
+                if (!sameFloors) {
                     throw new IllegalArgumentException(
                             "Request already exists: " + requestId
                     );
                 }
+
+                System.out.println(
+                        "Request " + requestId
+                                + " was already assigned to elevator "
+                                + selectedElevator.getElevatorName()
+                );
+                return;
             }
 
             // Δημιουργούμε τη στάση επιβίβασης.

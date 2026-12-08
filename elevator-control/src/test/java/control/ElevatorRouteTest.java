@@ -102,9 +102,57 @@ class ElevatorRouteTest {
     void testDuplicateRequestId() {
         ElevatorRoute.assignRoute("A", 0, 2, "R1");
 
+        // Άλλος προορισμός: λάθος, είτε ο επιβάτης έχει μπει είτε όχι.
+        // (Ίδιοι όροφοι σημαίνει επανάληψη και γίνεται δεκτό.)
         assertThrows(IllegalArgumentException.class,
                 () -> ElevatorRoute.assignRoute(
-                        "A", 1, 2, "R1"));
+                        "A", 0, 1, "R1"));
+    }
+
+    // Επανάληψη του κεντρικού: ίδιο αίτημα, ίδιοι όροφοι. Γίνεται δεκτό
+    // χωρίς να προστεθεί τίποτα.
+    @Test
+    void testRepeatedRequestWithSameFloorsChangesNothing() {
+        Elevator elevator = elevator("A");
+
+        synchronized (elevator) {
+            Stop pickup = new Stop(1);
+            pickup.addPickUp("R7");
+            elevator.addStop(pickup);
+
+            Stop destination = new Stop(2);
+            destination.addDropOff("R7");
+            elevator.addStop(destination);
+        }
+
+        assertDoesNotThrow(
+                () -> ElevatorRoute.assignRoute("A", 1, 2, "R7"));
+
+        assertEquals(2, elevator.getStops().size());
+        assertEquals(List.of("R7"), elevator.getStopAtFloor(1).getPickUp());
+        assertEquals(List.of("R7"), elevator.getStopAtFloor(2).getDropOff());
+    }
+
+    // Ο επιβάτης έχει ήδη μπει: μένει μόνο η αποβίβαση, και η επανάληψη
+    // με τον ίδιο προορισμό γίνεται δεκτή· με άλλον προορισμό όχι.
+    @Test
+    void testRepeatedRequestOfPassengerInside() {
+        Elevator elevator = elevator("A");
+
+        synchronized (elevator) {
+            elevator.addPassenger("R8");
+
+            Stop destination = new Stop(2);
+            destination.addDropOff("R8");
+            elevator.addStop(destination);
+        }
+
+        assertDoesNotThrow(
+                () -> ElevatorRoute.assignRoute("A", 0, 2, "R8"));
+        assertEquals(1, elevator.getStops().size());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> ElevatorRoute.assignRoute("A", 2, 1, "R8"));
     }
 
     @Test

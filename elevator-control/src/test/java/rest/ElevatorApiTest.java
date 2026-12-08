@@ -138,10 +138,22 @@ class ElevatorApiTest {
     }
 
     @Test
-    void testSameRequestTwiceIsRefused() {
+    void testSameRequestTwiceIsAccepted() {
         api.assign(request("C", "13", 6, 9));
 
-        assertError("Request already exists: 13",
-                api.assign(request("C", "13", 6, 9)));
+        // Επανάληψη του κεντρικού: 202, χωρίς νέα στάση.
+        ElevatorApi.Response response = api.assign(request("C", "13", 6, 9));
+
+        assertEquals(202, response.status());
+        assertEquals(Map.of("requestId", "13"), response.body());
+        assertEquals(2, ((List<?>) api.status(null).body().get("stops")).size());
+    }
+
+    @Test
+    void testSameIdWithOtherFloorsIsRefused() {
+        api.assign(request("C", "14", 6, 9));
+
+        assertError("Request already exists: 14",
+                api.assign(request("C", "14", 6, 8)));
     }
 }
