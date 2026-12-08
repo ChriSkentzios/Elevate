@@ -206,6 +206,210 @@ class PathTest {
         assertEquals(Elevator.ElevatorStatus.IDLE, elevator.getStatus());
     }
 
+    // Καταγράφει τα γεγονότα ενός μόνο ανελκυστήρα ως "ΤΥΠΟΣ id@όροφος".
+    private static List<String> recordEvents(String elevatorName) {
+        List<String> events = new CopyOnWriteArrayList<>();
+
+        Path.setEventListener(event -> {
+            if (event.elevator().equals(elevatorName)
+                    && event.event() != ElevatorEvent.Type.IDLE) {
+                events.add(event.event() + " " + event.requestId()
+                        + "@" + event.floor());
+            }
+        });
+
+        return events;
+    }
+
+    private static void addRequest(Elevator elevator, String requestId,
+                                   int startFloor, int destFloor) {
+        synchronized (elevator) {
+            Stop pickup = new Stop(startFloor);
+            pickup.addPickUp(requestId);
+            elevator.addStop(pickup);
+
+            Stop destination = new Stop(destFloor);
+            destination.addDropOff(requestId);
+            elevator.addStop(destination);
+        }
+
+        Path.executeRoute(elevator, startFloor, destFloor);
+    }
+
+    private static void waitUntilFloor(Elevator elevator, int floor)
+            throws InterruptedException {
+
+        long timeout = System.currentTimeMillis() + 15000;
+
+        while (System.currentTimeMillis() < timeout) {
+            if (elevator.getCurrentFloor() == floor) {
+                return;
+            }
+
+            Thread.sleep(20);
+        }
+
+        fail("Elevator did not reach floor " + floor + " in time");
+    }
+
+    // Νέο αίτημα από όροφο που ο ανελκυστήρας μόλις άφησε, με προορισμό
+    // τη στάση όπου ήδη πηγαίνει: η αποβίβαση του νέου επιβάτη μπαίνει
+    // στην ίδια στάση πριν εκείνος μπει στον ανελκυστήρα.
+    @Test
+    void testRequestFromFloorAlreadyLeftIsServedLater()
+            throws InterruptedException {
+
+        List<String> events = recordEvents("R");
+
+        try {
+            Elevator elevator = new Elevator("R", 0, 2, 12);
+
+            addRequest(elevator, "P1", 0, 2);
+            waitUntilFloor(elevator, 1);
+            addRequest(elevator, "P2", 0, 2);
+
+            waitUntilFinished(elevator);
+
+            assertEquals(List.of(
+                    "PICKED_UP P1@0",
+                    "DROPPED_OFF P1@2",
+                    "PICKED_UP P2@0",
+                    "DROPPED_OFF P2@2"), events);
+            assertEquals(2, elevator.getCurrentFloor());
+            assertEquals(0, elevator.getLoad());
+        } finally {
+            Path.setEventListener(null);
+        }
+    }
+
+    // Ο ανελκυστήρας περνά από όροφο όπου θα αποβιβαστεί κάποιος που
+    // δεν έχει μπει ακόμα: δεν σταματά εκεί, τον παίρνει πρώτα.
+    @Test
+    void testPassesDropOffOfPassengerNotYetInside()
+            throws InterruptedException {
+
+        List<String> events = recordEvents("Q");
+
+        try {
+            Elevator elevator = new Elevator("Q", 0, 2, 12);
+
+            addRequest(elevator, "P3", 0, 2);
+            waitUntilFloor(elevator, 1);
+            addRequest(elevator, "P4", 2, 1);
+
+            waitUntilFinished(elevator);
+
+            assertEquals(List.of(
+                    "PICKED_UP P3@0",
+                    "DROPPED_OFF P3@2",
+                    "PICKED_UP P4@2",
+                    "DROPPED_OFF P4@1"), events);
+            assertEquals(1, elevator.getCurrentFloor());
+            assertEquals(0, elevator.getLoad());
+        } finally {
+            Path.setEventListener(null);
+        }
+    }
+
+    // Καταγράφει όλα τα γεγονότα ενός ανελκυστήρα, και το IDLE.
+    private static List<ElevatorEvent> recordAllEvents(String elevatorName) {
+        List<ElevatorEvent> events = new CopyOnWriteArrayList<>();
+
+        Path.setEventListener(event -> {
+            if (event.elevator().equals(elevatorName)) {
+                events.add(event);
+            }
+        });
+
+        return events;
+    }
+
+    // Reset ενώ κινείται: σταματά αμέσως, ξαναγυρνά στον όροφο 0 και δεν
+    // στέλνει κανένα γεγονός για το παλιό αίτημα.
+    @Test
+    void testResetStopsMovingElevatorWithoutEvents()
+            throws InterruptedException {
+
+        List<ElevatorEvent> events = recordAllEvents("P");
+
+        try {
+            Elevator elevator = new Elevator("P", 0, 5, 12);
+
+            addRequest(elevator, "RS1", 3, 5);
+            waitUntilFloor(elevator, 1);
+
+            Path.reset(elevator);
+
+            assertEquals(0, elevator.getCurrentFloor());
+            assertTrue(elevator.getStops().isEmpty());
+            assertEquals(0, elevator.getLoad());
+            assertEquals(Elevator.ElevatorStatus.IDLE, elevator.getStatus());
+            assertEquals(Elevator.Direction.IDLE, elevator.getDirection());
+
+            // Περισσότερο από τον χρόνο ενός ορόφου: δεν κουνιέται πια.
+            Thread.sleep(2500);
+
+            assertEquals(0, elevator.getCurrentFloor());
+            assertEquals(List.of(), events);
+        } finally {
+            Path.setEventListener(null);
+        }
+    }
+
+    // Reset με ανοιχτές πόρτες: δεν περιμένει να κλείσουν, και ο επιβάτης
+    // δεν μπαίνει. Μετά το ίδιο id γίνεται ξανά δεκτό.
+    @Test
+    void testResetWithOpenDoorsAndSameRequestAgain()
+            throws InterruptedException {
+
+        List<ElevatorEvent> events = recordAllEvents("O");
+
+        try {
+            Elevator elevator = new Elevator("O", 0, 2, 12);
+
+            addRequest(elevator, "1", 0, 1);
+
+            long timeout = System.currentTimeMillis() + 5000;
+            while (elevator.getDoors() != Elevator.DoorState.OPEN
+                    && System.currentTimeMillis() < timeout) {
+                Thread.sleep(10);
+            }
+            assertEquals(Elevator.DoorState.OPEN, elevator.getDoors());
+
+            long start = System.currentTimeMillis();
+            Path.reset(elevator);
+            assertTrue(System.currentTimeMillis() - start < 1000,
+                    "Reset waited for the doors");
+
+            assertEquals(Elevator.DoorState.CLOSED, elevator.getDoors());
+            assertEquals(0, elevator.getLoad());
+            assertEquals(List.of(), events);
+
+            addRequest(elevator, "1", 0, 1);
+            waitUntilFinished(elevator);
+
+            assertEquals(1, elevator.getCurrentFloor());
+            assertEquals(3, events.size());
+            assertEquals(ElevatorEvent.Type.PICKED_UP, events.get(0).event());
+            assertEquals(ElevatorEvent.Type.DROPPED_OFF, events.get(1).event());
+            assertEquals(ElevatorEvent.Type.IDLE, events.get(2).event());
+        } finally {
+            Path.setEventListener(null);
+        }
+    }
+
+    @Test
+    void testResetOfIdleElevator() {
+        Elevator elevator = new Elevator("A", 0, 2, 12);
+
+        Path.reset(elevator);
+
+        assertEquals(0, elevator.getCurrentFloor());
+        assertEquals(Elevator.ElevatorStatus.IDLE, elevator.getStatus());
+        assertThrows(IllegalArgumentException.class,
+                () -> Path.reset(null));
+    }
+
     @Test
     void testExecuteRouteWithNoStops() {
         Elevator elevator = new Elevator("A", 0, 2, 12);

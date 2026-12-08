@@ -50,7 +50,12 @@ public class ElevatorRestServer {
             }
         });
 
-        ElevatorApi api = new ElevatorApi(options.getElevator());
+        // Στο reset πετιούνται και τα γεγονότα που δεν έχουν σταλεί.
+        ElevatorApi api = new ElevatorApi(options.getElevator(), () -> {
+            for (EventSender sender : senders) {
+                sender.clear();
+            }
+        });
 
         Javalin app = Javalin.create(config -> {
 
@@ -72,6 +77,9 @@ public class ElevatorRestServer {
 
                 send(ctx, api.assign(request));
             });
+
+            // POST /reset: από την αρχή, χωρίς τα παλιά αιτήματα.
+            config.routes.post("/reset", ctx -> send(ctx, api.reset()));
         });
 
         app.start(options.getPort());

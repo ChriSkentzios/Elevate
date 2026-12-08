@@ -2,7 +2,6 @@ package elevators.ui;
 
 import java.awt.GraphicsEnvironment;
 import java.awt.HeadlessException;
-import java.awt.KeyboardFocusManager;
 import java.awt.event.WindowEvent;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
@@ -11,8 +10,9 @@ import javax.swing.WindowConstants;
 
 /**
  * The window of the graphical interface: puts a {@link DestinationPanel}
- * in a frame, passes it the keys of the computer's keyboard, and asks for
- * confirmation before the Exit button closes the program.
+ * in a frame and asks for confirmation before the Exit button closes the
+ * program. The destination is typed in the panel's field, which has the
+ * focus, since it is the only part of the window that takes it.
  *
  * <p>Everything here runs on the Swing event dispatch thread. The calls to
  * the service run on worker threads ({@link SwingWorkerCaller}) and the
@@ -59,15 +59,10 @@ public final class SwingUserInterface {
     final JFrame frame = new JFrame("Elevator - floor " + floor);
     // Closing the window ends the program, as "quit" does in the console.
     frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-    final DestinationPanel panel = new DestinationPanel(
+    new DestinationPanel(
         frame.getContentPane(), floor, building, service,
         new SwingWorkerCaller(), new SwingTimerScheduler(),
         () -> confirmExit(frame));
-    // The keys of the computer's keyboard, wherever the focus is in this
-    // window; not while another one, such as the confirmation, is active.
-    KeyboardFocusManager.getCurrentKeyboardFocusManager()
-        .addKeyEventDispatcher(event -> frame.isActive()
-            && panel.typed(event));
     frame.pack();
     frame.setLocationRelativeTo(null);
     frame.setVisible(true);

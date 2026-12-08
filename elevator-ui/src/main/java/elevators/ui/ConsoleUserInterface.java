@@ -169,7 +169,16 @@ public final class ConsoleUserInterface {
         + result.getElevator().orElseThrow() + ".");
   }
 
-  private int parseFloor(final String line)
+  /**
+   * Reads a floor number typed by the user. The window uses it too, so
+   * both tell the user the same.
+   *
+   * @param line The trimmed text typed.
+   * @return The floor number.
+   * @throws ElevatorRequestException If the text is not a whole number
+   *     that fits an int.
+   */
+  static int parseFloor(final String line)
           throws ElevatorRequestException {
     try {
       return Integer.parseInt(line);

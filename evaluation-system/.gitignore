@@ -4,3 +4,5 @@ target/
 *.log
 .vscode/
 .idea/
+# Result files of evaluation runs (--output, default results/).
+results/

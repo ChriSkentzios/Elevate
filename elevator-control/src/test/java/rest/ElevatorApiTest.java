@@ -14,11 +14,14 @@ class ElevatorApiTest {
 
     private ElevatorApi api;
 
+    // Πόσες φορές κλήθηκε η επιπλέον ενέργεια του reset.
+    private int resets;
+
     @BeforeEach
     void setUp() {
         // Ένα πρόγραμμα για τον ανελκυστήρα C, όροφοι 0-9.
         ElevatorRoute.configureSingle("C", 0, 9, 12);
-        api = new ElevatorApi("C");
+        api = new ElevatorApi("C", () -> resets++);
     }
 
     private static ElevatorRestServer.AssignmentRequest request(
@@ -115,10 +118,42 @@ class ElevatorApiTest {
     }
 
     @Test
-    void testSameRequestTwiceIsRefused() {
+    void testResetForgetsOldRequests() {
+        api.assign(request("C", "1", 5, 8));
+
+        ElevatorApi.Response response = api.reset();
+
+        assertEquals(200, response.status());
+        assertEquals(Map.of("status", "RESET_SUCCESS"), response.body());
+        assertEquals(1, resets);
+
+        Map<String, Object> status = api.status(null).body();
+        assertEquals(0, status.get("floor"));
+        assertEquals(List.of(), status.get("onboard"));
+        assertEquals(List.of(), status.get("stops"));
+
+        // Το κεντρικό ξαναρχίζει από το 1 μετά το δικό του reset.
+        assertEquals(202, api.assign(request("C", "1", 5, 8)).status());
+        api.reset();
+    }
+
+    @Test
+    void testSameRequestTwiceIsAccepted() {
         api.assign(request("C", "13", 6, 9));
 
-        assertError("Request already exists: 13",
-                api.assign(request("C", "13", 6, 9)));
+        // Επανάληψη του κεντρικού: 202, χωρίς νέα στάση.
+        ElevatorApi.Response response = api.assign(request("C", "13", 6, 9));
+
+        assertEquals(202, response.status());
+        assertEquals(Map.of("requestId", "13"), response.body());
+        assertEquals(2, ((List<?>) api.status(null).body().get("stops")).size());
+    }
+
+    @Test
+    void testSameIdWithOtherFloorsIsRefused() {
+        api.assign(request("C", "14", 6, 9));
+
+        assertError("Request already exists: 14",
+                api.assign(request("C", "14", 6, 8)));
     }
 }

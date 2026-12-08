@@ -132,6 +132,29 @@ class ElevatorTest {
     }
 
     @Test
+    void testResetStartsAgainFromTheLowestFloor() {
+        Elevator elevator = new Elevator("A", 0, 5, 12);
+
+        elevator.addPassenger("1");
+        Stop stop = new Stop(4);
+        stop.addDropOff("1");
+        elevator.addStop(stop);
+        elevator.setCurrentFloor(3);
+        elevator.setDirection(Elevator.Direction.UP);
+        elevator.setDoors(Elevator.DoorState.OPEN);
+        elevator.setStatus(Elevator.ElevatorStatus.DOORS_OPEN);
+
+        elevator.reset();
+
+        assertEquals(0, elevator.getCurrentFloor());
+        assertEquals(0, elevator.getLoad());
+        assertTrue(elevator.getStops().isEmpty());
+        assertEquals(Elevator.Direction.IDLE, elevator.getDirection());
+        assertEquals(Elevator.ElevatorStatus.IDLE, elevator.getStatus());
+        assertEquals(Elevator.DoorState.CLOSED, elevator.getDoors());
+    }
+
+    @Test
     void testCannotOpenDoorsWhileMoving() {
         Elevator elevator = new Elevator("A", 0, 2, 12);
 

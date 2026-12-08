@@ -1,18 +1,22 @@
 package control;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 public class Path {
 
     private static final long FLOOR_TRAVEL_TIME = 1900;
     private static final long DOOR_OPEN_TIME = 3000;
 
-    private static final Set<Elevator> activeElevators =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    // Πόσο περιμένει το reset να σταματήσει το νήμα κίνησης.
+    private static final long RESET_WAIT_TIME = 5000;
+
+    // Οι ανελκυστήρες που κινούνται, με το νήμα κίνησης του καθενός, ώστε
+    // το reset να μπορεί να το σταματήσει.
+    private static final Map<Elevator, Thread> activeElevators =
+            new IdentityHashMap<>();
 
     // Ποιος μαθαίνει τα γεγονότα (PICKED_UP, DROPPED_OFF, IDLE).
     // Προεπιλογή: κανείς.
@@ -40,7 +44,7 @@ public class Path {
     private static void startWorkerIfNeeded(Elevator elevator) {
         synchronized (Path.class) {
             synchronized (elevator) {
-                if (activeElevators.contains(elevator)) {
+                if (activeElevators.containsKey(elevator)) {
                     return;
                 }
 
@@ -48,12 +52,11 @@ public class Path {
                     return;
                 }
 
-                activeElevators.add(elevator);
-
                 Thread worker = new Thread(
                         () -> processRequests(elevator)
                 );
 
+                activeElevators.put(elevator, worker);
                 worker.start();
             }
         }
@@ -109,6 +112,15 @@ public class Path {
                 }
             }
 
+            // Η διακοπή έρχεται μόνο από το reset, οπότε δεν είναι σφάλμα.
+            if (Thread.currentThread().isInterrupted()) {
+                System.out.println(
+                        "Elevator " + elevator.getElevatorName()
+                                + " was reset."
+                );
+                return;
+            }
+
             System.err.println(
                     "Elevator " + elevator.getElevatorName()
                             + " stopped: " + exception.getMessage()
@@ -116,8 +128,61 @@ public class Path {
         }
     }
 
+    // POST /reset: σταματά το νήμα κίνησης, αν υπάρχει, και μετά ο
+    // ανελκυστήρας ξεκινά από την αρχή. Έτσι δεν βγαίνει κανένα γεγονός
+    // για τα παλιά αιτήματα μετά το reset. IllegalStateException αν το
+    // νήμα δεν σταματήσει εγκαίρως.
+    public static void reset(Elevator elevator) {
+
+        if (elevator == null) {
+            throw new IllegalArgumentException(
+                    "Elevator cannot be null"
+            );
+        }
+
+        Thread worker;
+
+        synchronized (Path.class) {
+            worker = activeElevators.get(elevator);
+        }
+
+        if (worker != null) {
+            worker.interrupt();
+
+            try {
+                worker.join(RESET_WAIT_TIME);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+
+                throw new IllegalStateException(
+                        "Reset was interrupted", exception
+                );
+            }
+
+            if (worker.isAlive()) {
+                throw new IllegalStateException(
+                        "Elevator " + elevator.getElevatorName()
+                                + " did not stop in time"
+                );
+            }
+        }
+
+        synchronized (Path.class) {
+            synchronized (elevator) {
+                elevator.reset();
+            }
+        }
+    }
+
     private static Stop chooseNextStop(Elevator elevator) {
-        List<Stop> stops = elevator.getStops();
+        // Μόνο στάσεις όπου υπάρχει κάτι να γίνει τώρα.
+        List<Stop> stops = new ArrayList<>();
+
+        for (Stop stop : elevator.getStops()) {
+            if (isReady(elevator, stop)) {
+                stops.add(stop);
+            }
+        }
 
         if (stops.isEmpty()) {
             return null;
@@ -205,7 +270,7 @@ public class Path {
             Stop stop,
             Elevator.Direction direction) {
 
-        if (!stop.getDropOff().isEmpty()) {
+        if (!onboardDropOffs(elevator, stop).isEmpty()) {
             return true;
         }
 
@@ -230,6 +295,22 @@ public class Path {
         }
 
         return false;
+    }
+
+    // Μια στάση είναι έτοιμη αν κάποιος περιμένει να μπει ή αν κάποιος
+    // που είναι ήδη μέσα βγαίνει εκεί. Η αποβίβαση ενός επιβάτη που δεν
+    // έχει μπει ακόμα περιμένει, μέχρι να τον πάρει ο ανελκυστήρας.
+    private static boolean isReady(Elevator elevator, Stop stop) {
+        return !stop.getPickUp().isEmpty()
+                || !onboardDropOffs(elevator, stop).isEmpty();
+    }
+
+    private static List<String> onboardDropOffs(
+            Elevator elevator, Stop stop) {
+
+        List<String> dropOffs = stop.getDropOff();
+        dropOffs.retainAll(elevator.getOnboard());
+        return dropOffs;
     }
 
     private static Stop findDestinationStop(
@@ -308,7 +389,14 @@ public class Path {
         List<ElevatorEvent> events = new ArrayList<>();
 
         synchronized (elevator) {
-            validateStopRequests(elevator, stop);
+            if (!isReady(elevator, stop)) {
+                return;
+            }
+
+            List<String> dropOffs = onboardDropOffs(elevator, stop);
+            List<String> pickUps = stop.getPickUp();
+
+            validateStopRequests(elevator, dropOffs, pickUps);
 
             elevator.setStatus(
                     Elevator.ElevatorStatus.DOORS_OPEN
@@ -319,20 +407,26 @@ public class Path {
 
             // Ο χρόνος κάθε γεγονότος μετριέται τη στιγμή που μπαίνει ή
             // βγαίνει ο επιβάτης.
-            for (String requestId : stop.getDropOff()) {
+            for (String requestId : dropOffs) {
                 elevator.removePassenger(requestId);
+                stop.removeDropOff(requestId);
                 events.add(event(elevator,
                         ElevatorEvent.Type.DROPPED_OFF, requestId));
             }
 
-            for (String requestId : stop.getPickUp()) {
+            for (String requestId : pickUps) {
                 elevator.addPassenger(requestId);
+                stop.removePickUp(requestId);
                 events.add(event(elevator,
                         ElevatorEvent.Type.PICKED_UP, requestId));
             }
 
             elevator.setDoors(Elevator.DoorState.CLOSED);
-            elevator.removeStop(stop);
+
+            // Η στάση μένει όσο έχει αποβιβάσεις επιβατών που δεν μπήκαν.
+            if (stop.getPickUp().isEmpty() && stop.getDropOff().isEmpty()) {
+                elevator.removeStop(stop);
+            }
         }
 
         // Έξω από το κλείδωμα του ανελκυστήρα, με τη σειρά που έγιναν.
@@ -367,13 +461,15 @@ public class Path {
     }
 
     private static void validateStopRequests(
-            Elevator elevator, Stop stop) {
+            Elevator elevator,
+            List<String> dropOffs,
+            List<String> pickUps) {
 
         List<String> passengers = new ArrayList<>(
                 elevator.getOnboard()
         );
 
-        for (String requestId : stop.getDropOff()) {
+        for (String requestId : dropOffs) {
             if (!passengers.remove(requestId)) {
                 throw new IllegalStateException(
                         "Passenger is not inside the elevator: "
@@ -382,7 +478,7 @@ public class Path {
             }
         }
 
-        for (String requestId : stop.getPickUp()) {
+        for (String requestId : pickUps) {
             if (passengers.contains(requestId)) {
                 throw new IllegalStateException(
                         "Passenger is already inside the elevator: "

@@ -240,6 +240,19 @@ public class Elevator {
         this.currentFloor = currentFloor;
     }
 
+    // Ξεκινά από την αρχή (POST /reset): χωρίς επιβάτες και στάσεις,
+    // ακίνητος στον κατώτερο όροφο με κλειστές πόρτες, όπως μόλις
+    // δημιουργήθηκε.
+    public void reset() {
+        onboard.clear();
+        stops.clear();
+
+        this.currentFloor = minFloor;
+        this.direction = Direction.IDLE;
+        this.status = ElevatorStatus.IDLE;
+        this.doors = DoorState.CLOSED;
+    }
+
     // Αλλάζει την κατεύθυνση.
     public void setDirection(Direction direction) {
 

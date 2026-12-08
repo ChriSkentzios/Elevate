@@ -78,20 +78,20 @@ class DestinationScreenTest {
     return screen(0, building, service);
   }
 
-  /** Presses the digit keys of the given text, one by one. */
-  private static void type(final DestinationScreen target,
-                           final String digits) {
-    for (final char digit : digits.toCharArray()) {
-      target.pressDigit(digit - '0');
-    }
-  }
-
   /** Types a destination, presses Go and lets the call run. */
   private void request(final DestinationScreen target,
-                       final String digits) {
-    type(target, digits);
-    target.pressCall();
+                       final String text) {
+    target.type(text);
+    target.submit();
     caller.runNext();
+  }
+
+  /** Types a destination, presses Go and returns the message shown. */
+  private static String refusal(final DestinationScreen target,
+                                final String text) {
+    target.type(text);
+    target.submit();
+    return target.message();
   }
 
   /** Lets the given number of status checks happen, 2 s apart. */
@@ -116,75 +116,91 @@ class DestinationScreenTest {
   }
 
   @Test
-  void newScreenShowsPromptWithKeypadOnAndNoElevator() {
+  void newScreenShowsPromptWithInputOnAndNoElevator() {
     final DestinationScreen screen = screen();
     assertEquals(PROMPT, screen.message());
     assertEquals("", screen.entry());
     assertEquals("", screen.elevator());
     assertTrue(screen.isInputEnabled());
+    assertFalse(screen.isShowingResult());
   }
 
   @Test
-  void digitsPressedAppearInTheEntry() {
+  void typedTextIsTheEntryAsTyped() {
     final DestinationScreen screen =
         screen(0, tallBuilding, new MockAssignmentService(2));
-    type(screen, "125");
-    assertEquals("125", screen.entry());
+    screen.type(" 125");
+    assertEquals(" 125", screen.entry());
   }
 
   @Test
-  void entryOfBuildingWithFloorsZeroToTwoTakesOneDigit() {
+  void typedTextReplacesWhatWasTypedBefore() {
     final DestinationScreen screen = screen();
-    type(screen, "12");
-    assertEquals("1", screen.entry());
-  }
-
-  @Test
-  void entryOfBuildingWithTwoHundredFloorsTakesThreeDigits() {
-    final DestinationScreen screen =
-        screen(0, tallBuilding, new MockAssignmentService(2));
-    type(screen, "1257");
-    assertEquals("125", screen.entry());
-  }
-
-  @Test
-  void leadingZeroIsReplacedByTheNextDigit() {
-    final DestinationScreen screen =
-        screen(0, tallBuilding, new MockAssignmentService(2));
-    type(screen, "05");
-    assertEquals("5", screen.entry());
-  }
-
-  @Test
-  void deleteRemovesTheLastDigit() {
-    final DestinationScreen screen =
-        screen(0, tallBuilding, new MockAssignmentService(2));
-    type(screen, "12");
-    screen.pressDelete();
-    assertEquals("1", screen.entry());
-  }
-
-  @Test
-  void deleteWithEmptyEntryLeavesItEmpty() {
-    final DestinationScreen screen = screen();
-    screen.pressDelete();
+    screen.type("1");
+    screen.type("");
     assertEquals("", screen.entry());
     assertEquals(PROMPT, screen.message());
   }
 
   @Test
-  void numberThatIsNotOneDigitIsRejected() {
+  void typingNothingIsRefused() {
     final DestinationScreen screen = screen();
-    assertThrows(IllegalArgumentException.class,
-        () -> screen.pressDigit(10));
-    assertThrows(IllegalArgumentException.class,
-        () -> screen.pressDigit(-1));
+    assertThrows(NullPointerException.class, () -> screen.type(null));
+  }
+
+  @Test
+  void textThatIsNoNumberIsRefusedWithTheConsoleMessage() {
+    assertEquals("\"abc\" is not a floor number. "
+        + "Please type a whole number.", refusal(screen(), "abc"));
+    assertEquals(0, caller.pendingCount());
+  }
+
+  @Test
+  void decimalNumberIsRefused() {
+    assertEquals("\"1.5\" is not a floor number. "
+        + "Please type a whole number.", refusal(screen(), "1.5"));
+  }
+
+  @Test
+  void numberTooLargeForAnIntIsRefused() {
+    assertEquals("\"99999999999\" is not a floor number. "
+        + "Please type a whole number.", refusal(screen(), "99999999999"));
+  }
+
+  @Test
+  void negativeFloorIsRefusedAsOutOfRange() {
+    assertEquals("Floor -1 is out of range (0 to 2).",
+        refusal(screen(), "-1"));
+    assertEquals(0, caller.pendingCount());
+  }
+
+  @Test
+  void spacesAroundTheFloorAreIgnored() {
+    final DestinationScreen screen = screen();
+    request(screen, "  2 ");
+    assertEquals("Take elevator A.", screen.message());
+  }
+
+  @Test
+  void leadingZeroIsAccepted() {
+    final DestinationScreen screen = screen();
+    request(screen, "02");
+    assertEquals("Take elevator A.", screen.message());
+  }
+
+  @Test
+  void goWithOnlySpacesDoesNothing() {
+    final DestinationScreen screen = screen();
+    screen.type("   ");
+    screen.submit();
+    assertEquals(0, caller.pendingCount());
+    assertEquals(PROMPT, screen.message());
   }
 
   @Test
   void goWithoutDestinationDoesNothing() {
     final DestinationScreen screen = screen();
-    screen.pressCall();
+    screen.submit();
     assertEquals(0, caller.pendingCount());
     assertEquals(PROMPT, screen.message());
     assertTrue(screen.isInputEnabled());
@@ -197,6 +213,7 @@ class DestinationScreenTest {
     assertEquals("A", screen.elevator());
     assertEquals("Take elevator A.", screen.message());
     assertTrue(screen.isInputEnabled());
+    assertTrue(screen.isShowingResult());
   }
 
   @Test
@@ -213,8 +230,8 @@ class DestinationScreenTest {
     final CountingService service =
         new CountingService(new MockAssignmentService(2));
     final DestinationScreen screen = screen(service);
-    type(screen, "2");
-    screen.pressCall();
+    screen.type("2");
+    screen.submit();
     assertEquals(0, service.calls);
     assertEquals(1, caller.pendingCount());
     caller.runNext();
@@ -222,23 +239,22 @@ class DestinationScreenTest {
   }
 
   @Test
-  void keypadIsOffAndMessageEmptyWhileRequestIsInProgress() {
+  void inputIsOffAndMessageEmptyWhileRequestIsInProgress() {
     final DestinationScreen screen = screen();
-    type(screen, "2");
-    screen.pressCall();
+    screen.type("2");
+    screen.submit();
     assertFalse(screen.isInputEnabled());
     assertEquals("", screen.message());
     assertEquals("2", screen.entry());
   }
 
   @Test
-  void keysPressedWhileRequestIsInProgressAreIgnored() {
+  void typingAndGoWhileRequestIsInProgressAreIgnored() {
     final DestinationScreen screen = screen();
-    type(screen, "2");
-    screen.pressCall();
-    screen.pressDigit(1);
-    screen.pressDelete();
-    screen.pressCall();
+    screen.type("2");
+    screen.submit();
+    screen.type("1");
+    screen.submit();
     assertEquals("2", screen.entry());
     assertEquals(1, caller.pendingCount());
   }
@@ -246,8 +262,8 @@ class DestinationScreenTest {
   @Test
   void floorOutOfRangeIsRefusedWithoutCallingTheService() {
     final DestinationScreen screen = screen();
-    type(screen, "9");
-    screen.pressCall();
+    screen.type("9");
+    screen.submit();
     assertEquals("Floor 9 is out of range (0 to 2).", screen.message());
     assertEquals(0, caller.pendingCount());
     assertTrue(screen.isInputEnabled());
@@ -257,8 +273,8 @@ class DestinationScreenTest {
   void floorOutOfRangeOfTallBuildingIsRefused() {
     final DestinationScreen screen =
         screen(0, tallBuilding, new MockAssignmentService(2));
-    type(screen, "250");
-    screen.pressCall();
+    screen.type("250");
+    screen.submit();
     assertEquals("Floor 250 is out of range (0 to 199).", screen.message());
   }
 
@@ -266,14 +282,14 @@ class DestinationScreenTest {
   void sameFloorIsRefusedWithAlreadyThereMessage() {
     final DestinationScreen screen =
         screen(1, building, new MockAssignmentService(2));
-    type(screen, "1");
-    screen.pressCall();
+    screen.type("1");
+    screen.submit();
     assertEquals("You are already on floor 1.", screen.message());
     assertEquals(0, caller.pendingCount());
   }
 
   @Test
-  void waitingRequestShowsWaitMessageWithKeypadOff() {
+  void waitingRequestShowsWaitMessageWithInputOff() {
     final DestinationScreen screen = screen(new MockAssignmentService(2, 3));
     request(screen, "2");
     assertEquals(WAIT, screen.message());
@@ -307,7 +323,7 @@ class DestinationScreenTest {
   }
 
   @Test
-  void keypadStaysOffWhileTheRequestWaits() {
+  void inputStaysOffWhileTheRequestWaits() {
     final DestinationScreen screen = screen(new MockAssignmentService(2, 3));
     request(screen, "2");
     checkStatus(2);
@@ -355,13 +371,13 @@ class DestinationScreenTest {
     final DestinationScreen screen =
         screen(new MockAssignmentService(2).failOnRequest(1));
     request(screen, "2");
-    screen.pressCall();
+    screen.submit();
     caller.runNext();
     assertEquals("Take elevator A.", screen.message());
   }
 
   @Test
-  void serviceFailureWhileWaitingShowsNotRespondingWithKeypadOn() {
+  void serviceFailureWhileWaitingShowsNotRespondingWithInputOn() {
     final DestinationScreen screen =
         screen(new MockAssignmentService(2, 3).failOnStatusCheck(2));
     request(screen, "2");
@@ -420,43 +436,55 @@ class DestinationScreenTest {
   @Test
   void screenClearsTenSecondsAfterRefusal() {
     final DestinationScreen screen = screen();
-    type(screen, "9");
-    screen.pressCall();
+    screen.type("9");
+    screen.submit();
     scheduler.advance(TEN_SECONDS);
     assertEquals("", screen.entry());
     assertEquals(PROMPT, screen.message());
   }
 
   @Test
-  void digitAfterResultStartsNewDestinationAndStopsTheClearing() {
+  void typingAfterResultStartsNewDestinationAndStopsTheClearing() {
     final DestinationScreen screen = screen();
     request(screen, "2");
-    screen.pressDigit(1);
+    screen.type("1");
     assertEquals("1", screen.entry());
+    assertEquals("", screen.elevator());
+    assertEquals(PROMPT, screen.message());
+    assertFalse(screen.isShowingResult());
+    assertEquals(0, scheduler.pendingCount());
+  }
+
+  @Test
+  void deletingTheEntryAfterResultClearsTheScreen() {
+    final DestinationScreen screen = screen();
+    request(screen, "2");
+    screen.type("");
+    assertEquals("", screen.entry());
     assertEquals("", screen.elevator());
     assertEquals(PROMPT, screen.message());
     assertEquals(0, scheduler.pendingCount());
   }
 
   @Test
-  void deleteAfterResultClearsTheScreen() {
+  void typingAfterRefusalStartsNewDestination() {
     final DestinationScreen screen = screen();
-    request(screen, "2");
-    screen.pressDelete();
-    assertEquals("", screen.entry());
-    assertEquals("", screen.elevator());
+    refusal(screen, "abc");
+    screen.type("2");
     assertEquals(PROMPT, screen.message());
-    assertEquals(0, scheduler.pendingCount());
+    screen.submit();
+    caller.runNext();
+    assertEquals("Take elevator A.", screen.message());
   }
 
   @Test
   void listenerIsToldOfEveryChange() {
     final DestinationScreen screen = screen();
-    type(screen, "2");
-    screen.pressCall();
+    screen.type("2");
+    screen.submit();
     caller.runNext();
     scheduler.advance(TEN_SECONDS);
-    // Digit, request sent, elevator shown, screen cleared.
+    // Typed, request sent, elevator shown, screen cleared.
     assertEquals(4, shown.size(), shown.toString());
   }
 

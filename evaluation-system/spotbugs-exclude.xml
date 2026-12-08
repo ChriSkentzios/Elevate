@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter
+    xmlns="https://github.com/spotbugs/filter/3.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0
+                        https://raw.githubusercontent.com/spotbugs/spotbugs/master/spotbugs/etc/findbugsfilter.xsd">
+
+  <!--
+    Each match is limited to one class and one bug pattern (and field,
+    where there is one). Any other SpotBugs finding still fails the build.
+  -->
+
+  <!--
+    ScenarioRunner keeps the EventLog and the PrintStream it is given
+    (EI_EXPOSE_REP2: "may expose internal representation by storing an
+    externally mutable object").
+
+    This is intended: the event server fills the same EventLog that the
+    runner reads, and the progress goes to the stream the caller chose,
+    an in-memory one in the tests. Neither can be copied.
+  -->
+  <Match>
+    <Class name="evaluation.run.ScenarioRunner"/>
+    <Or>
+      <Field name="log"/>
+      <Field name="out"/>
+    </Or>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!--
+    PassengerRequest and EvaluatedRequest are the team's model classes,
+    which this module keeps unchanged. Their constructors reject wrong
+    values with an exception (CT_CONSTRUCTOR_THROW: an attacker could
+    subclass them and keep the half-built object). Making them final
+    would fix it; until their author agrees, the finding is excluded.
+    EvaluatedRequest also stores assignedAt without reading it yet
+    (URF_UNREAD_FIELD); the evaluation keeps that time in
+    PassengerResult.
+  -->
+  <Match>
+    <Or>
+      <Class name="evaluation.model.PassengerRequest"/>
+      <Class name="evaluation.model.EvaluatedRequest"/>
+    </Or>
+    <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+  </Match>
+  <Match>
+    <Class name="evaluation.model.EvaluatedRequest"/>
+    <Field name="assignedAt"/>
+    <Bug pattern="URF_UNREAD_FIELD"/>
+  </Match>
+</FindBugsFilter>

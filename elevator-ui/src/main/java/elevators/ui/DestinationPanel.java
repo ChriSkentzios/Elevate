@@ -6,10 +6,6 @@ import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridLayout;
-import java.awt.event.KeyEvent;
-import java.util.ArrayList;
-import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -18,26 +14,37 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.SwingConstants;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DocumentFilter;
 
 /**
- * The contents of the window: a keypad to type the destination on, the
- * destination typed, the letter of the elevator to take and a message
- * line.
+ * The contents of the window: a field to type the destination floor in, a
+ * Go button, the letter of the elevator to take and a message line.
  *
- * <p>This class only draws: what a key press does and what is shown is
+ * <p>There are no buttons for the floors or the digits: the user types
+ * the floor with the keyboard, and Enter in the field does what Go does.
+ * The field takes at most {@link DestinationScreen#MAX_ENTRY_LENGTH}
+ * characters.
+ *
+ * <p>This class only draws: what typing or Go does and what is shown is
  * decided by a {@link DestinationScreen}, which the panel redraws from
- * after every change. The keys of the computer's keyboard work too, through
- * {@link #typed}: the digits, Backspace and Enter.
+ * after every change. While a result is shown, the text in the field is
+ * selected, so what the next user types replaces it.
  *
- * <p>An Exit button, apart from the keypad, asks to close the program, as
- * "quit" does in the console. What it then does is up to the window, which
- * asks the user to confirm first. It works even while the keypad is off,
- * so the program can always be closed.
+ * <p>An Exit button asks to close the program, as "quit" does in the
+ * console. What it then does is up to the window, which asks the user to
+ * confirm first. It works even while the input is off, so the program can
+ * always be closed.
  *
  * <p>It holds no window, only components, which can be made without a
- * screen. So the unit tests build it in a plain container, press its
- * buttons and read its labels, without opening anything.
+ * screen. So the unit tests build it in a plain container, type in its
+ * field, press its buttons and read its labels, without opening anything.
  * {@link SwingUserInterface} puts it in the window.
  *
  * <p>Not thread-safe: in the window everything here runs on the Swing
@@ -48,7 +55,7 @@ final class DestinationPanel {
   /** Name of the label with the line at the top. */
   static final String TITLE_NAME = "title";
 
-  /** Name of the label with the destination typed. */
+  /** Name of the field the destination is typed in. */
   static final String ENTRY_NAME = "entry";
 
   /** Name of the label with the elevator letter. */
@@ -57,10 +64,7 @@ final class DestinationPanel {
   /** Name of the text with the message for the user. */
   static final String MESSAGE_NAME = "message";
 
-  /** Text of the key that removes the last digit. */
-  static final String DELETE_KEY = "Del";
-
-  /** Text of the key that asks for an elevator. */
+  /** Text of the button that asks for an elevator. */
   static final String CALL_KEY = "Go";
 
   /** Text of the button that asks to close the program. */
@@ -75,7 +79,9 @@ final class DestinationPanel {
 
   private static final int ENTRY_FONT_SIZE = 40;
 
-  private static final int KEY_FONT_SIZE = 28;
+  private static final int ENTRY_COLUMNS = 5;
+
+  private static final int CALL_FONT_SIZE = 28;
 
   private static final int ELEVATOR_FONT_SIZE = 120;
 
@@ -83,29 +89,26 @@ final class DestinationPanel {
 
   private static final int EXIT_FONT_SIZE = 14;
 
-  private static final int KEYPAD_ROWS = 4;
-
-  private static final int KEYPAD_COLUMNS = 3;
-
   private static final int MESSAGE_ROWS = 2;
 
   private static final int MESSAGE_COLUMNS = 24;
-
-  private static final int LARGEST_DIGIT = 9;
 
   private final DestinationScreen screen;
 
   /** Everything the panel draws; the cursor is set on it. */
   private final JPanel root = new JPanel(new BorderLayout(GAP, GAP));
 
-  private final JLabel entryLabel = new JLabel(EMPTY_LABEL);
+  private final JTextField entryField = new JTextField(ENTRY_COLUMNS);
+
+  private final JButton callButton = new JButton(CALL_KEY);
 
   private final JLabel elevatorLabel = new JLabel(EMPTY_LABEL);
 
   private final JTextArea messageArea =
       new JTextArea(MESSAGE_ROWS, MESSAGE_COLUMNS);
 
-  private final List<JButton> keys = new ArrayList<>();
+  /** True while the panel itself writes the field, which is not typing. */
+  private boolean redrawingEntry;
 
   /**
    * Builds the panel into the given container.
@@ -135,9 +138,7 @@ final class DestinationPanel {
 
     final JPanel center = new JPanel();
     center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
-    center.add(centered(styledEntry()));
-    center.add(Box.createVerticalStrut(GAP));
-    center.add(centered(keypad()));
+    center.add(centered(entryRow()));
     center.add(Box.createVerticalStrut(GAP));
     center.add(centered(styledElevator()));
     center.add(centered(styledMessage()));
@@ -150,62 +151,81 @@ final class DestinationPanel {
     refresh();
   }
 
-  /**
-   * Serves a key typed on the computer's keyboard: a digit, Backspace or
-   * Enter. The window passes it every key event, wherever the focus is.
-   *
-   * @param event A key event.
-   * @return True if the key was used, so no component gets it as well.
-   */
-  boolean typed(final KeyEvent event) {
-    if (event.getID() != KeyEvent.KEY_TYPED) {
-      return false;
-    }
-    final char key = event.getKeyChar();
-    if (key >= '0' && key <= '9') {
-      screen.pressDigit(key - '0');
-      return true;
-    }
-    if (key == '\b') {
-      screen.pressDelete();
-      return true;
-    }
-    if (key == '\n') {
-      screen.pressCall();
-      return true;
-    }
-    return false;
-  }
-
   /** Redraws the panel from the screen; told after every change. */
   private void refresh() {
-    entryLabel.setText(orEmptyLabel(screen.entry()));
+    if (!entryField.getText().equals(screen.entry())) {
+      redrawingEntry = true;
+      try {
+        entryField.setText(screen.entry());
+      } finally {
+        redrawingEntry = false;
+      }
+    }
     elevatorLabel.setText(orEmptyLabel(screen.elevator()));
     messageArea.setText(screen.message());
     final boolean enabled = screen.isInputEnabled();
-    for (final JButton key : keys) {
-      key.setEnabled(enabled);
+    entryField.setEnabled(enabled);
+    callButton.setEnabled(enabled);
+    if (enabled) {
+      // Turning the field off took its focus; the user types on at once.
+      entryField.requestFocusInWindow();
+    }
+    if (screen.isShowingResult()) {
+      entryField.selectAll();
     }
     root.setCursor(enabled
         ? Cursor.getDefaultCursor()
         : Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
   }
 
-  private JPanel keypad() {
-    final JPanel keypad = new JPanel(
-        new GridLayout(KEYPAD_ROWS, KEYPAD_COLUMNS, GAP / 2, GAP / 2));
-    for (int digit = 1; digit <= LARGEST_DIGIT; digit++) {
-      keypad.add(digitKey(digit));
+  /** The field to type the destination in, with Go beside it. */
+  private JPanel entryRow() {
+    entryField.setName(ENTRY_NAME);
+    entryField.setFont(font(ENTRY_FONT_SIZE));
+    entryField.setHorizontalAlignment(SwingConstants.CENTER);
+    entryField.setBorder(BorderFactory.createTitledBorder(
+        "Destination floor"));
+    ((AbstractDocument) entryField.getDocument()).setDocumentFilter(
+        new LengthFilter(DestinationScreen.MAX_ENTRY_LENGTH));
+    entryField.getDocument().addDocumentListener(new DocumentListener() {
+      @Override
+      public void insertUpdate(final DocumentEvent event) {
+        typed();
+      }
+
+      @Override
+      public void removeUpdate(final DocumentEvent event) {
+        typed();
+      }
+
+      @Override
+      public void changedUpdate(final DocumentEvent event) {
+        typed();
+      }
+    });
+    // Enter in the field.
+    entryField.addActionListener(event -> screen.submit());
+
+    callButton.setFont(font(CALL_FONT_SIZE));
+    // The typing goes to the field; Go never takes the focus from it.
+    callButton.setFocusable(false);
+    callButton.addActionListener(event -> screen.submit());
+
+    final JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, GAP, 0));
+    row.add(entryField);
+    row.add(callButton);
+    return row;
+  }
+
+  /** Passes what the user typed in the field to the screen. */
+  private void typed() {
+    if (!redrawingEntry) {
+      screen.type(entryField.getText());
     }
-    keypad.add(key(DELETE_KEY, screen::pressDelete));
-    keypad.add(digitKey(0));
-    keypad.add(key(CALL_KEY, screen::pressCall));
-    return keypad;
   }
 
   /**
-   * Builds the Exit button, at the bottom right, apart from the keypad.
-   * It is not one of the keys, so it is never turned off.
+   * Builds the Exit button, at the bottom right. It is never turned off.
    */
   private static JPanel exitBar(final Runnable onExit) {
     final JButton exit = new JButton(EXIT_KEY);
@@ -215,29 +235,6 @@ final class DestinationPanel {
     final JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
     bar.add(exit);
     return bar;
-  }
-
-  private JButton digitKey(final int digit) {
-    return key(String.valueOf(digit), () -> screen.pressDigit(digit));
-  }
-
-  private JButton key(final String label, final Runnable action) {
-    final JButton key = new JButton(label);
-    key.setFont(font(KEY_FONT_SIZE));
-    // The keyboard keys are read by typed(), so a key that took the focus
-    // would change nothing; without it no key stays marked.
-    key.setFocusable(false);
-    key.addActionListener(event -> action.run());
-    keys.add(key);
-    return key;
-  }
-
-  private JLabel styledEntry() {
-    entryLabel.setName(ENTRY_NAME);
-    entryLabel.setFont(font(ENTRY_FONT_SIZE));
-    entryLabel.setHorizontalAlignment(SwingConstants.CENTER);
-    entryLabel.setBorder(BorderFactory.createTitledBorder("Destination"));
-    return entryLabel;
   }
 
   private JLabel styledElevator() {
@@ -269,5 +266,33 @@ final class DestinationPanel {
 
   private static String orEmptyLabel(final String text) {
     return text.isEmpty() ? EMPTY_LABEL : text;
+  }
+
+  /** Refuses a change that would make the text longer than a limit. */
+  private static final class LengthFilter extends DocumentFilter {
+
+    private final int maxLength;
+
+    LengthFilter(final int limit) {
+      this.maxLength = limit;
+    }
+
+    @Override
+    public void insertString(final FilterBypass bypass, final int offset,
+                             final String text, final AttributeSet attributes)
+        throws BadLocationException {
+      replace(bypass, offset, 0, text, attributes);
+    }
+
+    @Override
+    public void replace(final FilterBypass bypass, final int offset,
+                        final int length, final String text,
+                        final AttributeSet attributes)
+        throws BadLocationException {
+      final int added = text == null ? 0 : text.length();
+      if (bypass.getDocument().getLength() - length + added <= maxLength) {
+        super.replace(bypass, offset, length, text, attributes);
+      }
+    }
   }
 }
