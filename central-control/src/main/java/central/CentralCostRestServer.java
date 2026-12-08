@@ -239,10 +239,14 @@ public class CentralCostRestServer {
         }
 
         // POST /reset: όλα από την αρχή, και πετιούνται όσες αναθέσεις δεν
-        // έχουν σταλεί ακόμα. Οι ανελκυστήρες δεν επηρεάζονται.
-        synchronized void reset() {
+        // έχουν σταλεί ακόμα. Ζητά reset και από τους ανελκυστήρες, ώστε να
+        // ξεχάσουν τα παλιά ids, και επιστρέφει όσους δεν το δέχτηκαν. Το
+        // κεντρικό ξεκινά από την αρχή σε κάθε περίπτωση.
+        synchronized List<String> reset() {
             dispatcher.clear();
+            List<String> notReset = dispatcher.resetElevators();
             startFresh();
+            return notReset;
         }
 
         int getFloorCount() {
@@ -540,6 +544,7 @@ public class CentralCostRestServer {
     }
 
     // POST /reset: σβήνει τα αιτήματα και ξεκινά την αρίθμηση από το 1.
+    // 503 αν κάποιος ανελκυστήρας δεν έκανε reset.
     static class ResetHandler implements HttpHandler {
         private final RequestService service;
 
@@ -549,8 +554,12 @@ public class CentralCostRestServer {
 
         public void handle(HttpExchange exchange) throws IOException {
             if ("POST".equals(exchange.getRequestMethod())) {
-                service.reset();
-                sendJsonResponse(exchange, 200, "{\"status\": \"RESET_SUCCESS\"}");
+                List<String> notReset = service.reset();
+                if (notReset.isEmpty()) {
+                    sendJsonResponse(exchange, 200, "{\"status\": \"RESET_SUCCESS\"}");
+                } else {
+                    sendError(exchange, 503, "Elevators not reset: " + String.join(", ", notReset));
+                }
             } else {
                 exchange.sendResponseHeaders(405, -1);
             }

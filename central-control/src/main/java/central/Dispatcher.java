@@ -1,5 +1,7 @@
 package central;
 
+import java.util.List;
+
 // Πού πηγαίνουν οι αναθέσεις του κεντρικού. Το RequestService μιλά μόνο
 // με αυτό το interface, ώστε τα tests να καταγράφουν τις αναθέσεις χωρίς
 // δίκτυο.
@@ -14,6 +16,11 @@ interface Dispatcher {
         @Override
         public void clear() {
         }
+
+        @Override
+        public List<String> resetElevators() {
+            return List.of();
+        }
     };
 
     // Μία ανάθεση προς έναν ανελκυστήρα, όπως τη ζητά η σύμβαση REST
@@ -27,4 +34,8 @@ interface Dispatcher {
 
     // Πετά όσες αναθέσεις δεν έχουν σταλεί ακόμα (POST /reset).
     void clear();
+
+    // Στέλνει POST /reset σε κάθε ανελκυστήρα, ώστε να ξεχάσουν τα παλιά
+    // αιτήματα. Επιστρέφει τα γράμματα όσων δεν το δέχτηκαν.
+    List<String> resetElevators();
 }

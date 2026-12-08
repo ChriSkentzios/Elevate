@@ -70,6 +70,34 @@ class AssignmentDispatcher implements Dispatcher {
         }
     }
 
+    // Μία προσπάθεια ανά ανελκυστήρα, χωρίς επαναλήψεις: όποιος δεν
+    // απαντήσει με 2xx αναφέρεται, ώστε το κεντρικό να το πει σε όποιον
+    // ζήτησε το reset.
+    @Override
+    public List<String> resetElevators() {
+        List<String> notReset = new ArrayList<>();
+        for (int i = 0; i < queues.size(); i++) {
+            String elevator = CentralCostRestServer.RequestService.elevatorName(i);
+            String url = "http://" + host + ":" + (firstPort + i) + "/reset";
+            String problem;
+            try {
+                int status = transport.post(url, "{}");
+                if (status >= 200 && status < 300) {
+                    continue;
+                }
+                problem = "HTTP " + status;
+            } catch (IOException e) {
+                problem = e.toString();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                problem = "interrupted";
+            }
+            System.err.println("Error: elevator " + elevator + " was not reset (" + problem + ").");
+            notReset.add(elevator);
+        }
+        return notReset;
+    }
+
     // Πόσες αναθέσεις περιμένουν ακόμα να σταλούν (για τα tests).
     int pending() {
         int total = 0;

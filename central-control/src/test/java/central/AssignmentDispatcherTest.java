@@ -114,6 +114,29 @@ class AssignmentDispatcherTest {
     }
 
     @Test
+    void shouldResetEveryElevatorOnce() {
+
+        FakeTransport transport = new FakeTransport(200, 200, 200);
+
+        assertEquals(List.of(), dispatcher(transport).resetElevators());
+
+        assertEquals(List.of("http://localhost:8081/reset", "http://localhost:8082/reset",
+                "http://localhost:8083/reset"), transport.urls);
+        assertEquals(List.of("{}", "{}", "{}"), transport.bodies);
+        assertEquals(List.of(), sleeps);
+    }
+
+    @Test
+    void shouldReportElevatorsThatWereNotReset() {
+
+        // Ο A δεν απαντά, ο B απαντά 404 (π.χ. παλιά έκδοση), ο C δέχεται.
+        FakeTransport transport = new FakeTransport(-1, 404, 200);
+
+        assertEquals(List.of("A", "B"), dispatcher(transport).resetElevators());
+        assertEquals(3, transport.urls.size());
+    }
+
+    @Test
     void shouldDropPendingAssignmentsOnClear() {
 
         // Χωρίς start(), οι αναθέσεις μένουν στις ουρές.
