@@ -86,4 +86,9 @@ public class WaitingQueue {
     public static synchronized int getQueueSize() {
         return waitingqueue.size();
     }
+
+    // Αδειάζει την ουρά (POST /reset του κεντρικού).
+    public static synchronized void clear() {
+        waitingqueue.clear();
+    }
 }
