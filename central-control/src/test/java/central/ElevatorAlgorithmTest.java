@@ -174,6 +174,38 @@ class ElevatorAlgorithmTest {
     }
 
     @Test
+    void shouldSplitRequestsBetweenEqualElevators() {
+
+        // Και οι δύο ακίνητοι στον όροφο 0, όπως ξεκινά το κεντρικό.
+        for (int i = 0; i < 2; i++) {
+            algorithm.updateElevatorState(i, 0,
+                    ElevatorAlgorithm.Elevator.Direction.IDLE,
+                    ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE);
+        }
+
+        // Ίδιος χρόνος άφιξης: ο δεύτερος επιβάτης πηγαίνει στον άδειο B.
+        assertEquals(0, algorithm.requestElevator(0, 2, 102).get(0).getElevator());
+        assertEquals(1, algorithm.requestElevator(0, 2, 103).get(0).getElevator());
+        assertEquals(1, ElevatorAvailability.getPeople(0));
+        assertEquals(1, ElevatorAvailability.getPeople(1));
+    }
+
+    @Test
+    void shouldPreferNearerElevatorEvenIfBusier() {
+
+        algorithm.updateElevatorState(0, 2,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE);
+        algorithm.updateElevatorState(1, 0,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE);
+        ElevatorAvailability.updatePeople(0, 5);
+
+        // Ο χρόνος άφιξης μετρά πρώτος· οι επιβάτες μόνο σε ισοπαλία.
+        assertEquals(0, algorithm.requestElevator(2, 0, 104).get(0).getElevator());
+    }
+
+    @Test
     void shouldReserveElevatorCapacityAfterAssignment() {
 
         algorithm.updateElevatorState(

@@ -188,7 +188,14 @@ public class ElevatorAlgorithm {
 
             double arrivalTime = calculateArrivalTime(i, userFloor);
 
-            if (arrivalTime < minimumTime) {
+            // Σε ισοπαλία χρόνου κερδίζει όποιος έχει λιγότερους επιβάτες,
+            // αλλιώς ο πρώτος ανελκυστήρας τα παίρνει όλα.
+            boolean faster = arrivalTime < minimumTime;
+            boolean tieButEmptier = arrivalTime == minimumTime
+                    && ElevatorAvailability.getPeople(i)
+                    < ElevatorAvailability.getPeople(selectedElevator);
+
+            if (faster || tieButEmptier) {
                 minimumTime = arrivalTime;
                 selectedElevator = i;
             }

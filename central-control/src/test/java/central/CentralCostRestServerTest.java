@@ -208,7 +208,8 @@ class CentralCostRestServerTest {
         CentralCostRestServer.RequestRecord first = service.newRequest(0, 2);
         CentralCostRestServer.RequestRecord second = service.newRequest(1, 2);
 
-        service.handleEvent("B", "DROPPED_OFF", "13", 2);
+        // Τα αιτήματα μοιράζονται εναλλάξ: το 2 είναι του B.
+        service.handleEvent("B", "DROPPED_OFF", "2", 2);
 
         assertEquals("ASSIGNED", service.get(first.requestId).status);
         assertEquals("B", service.get(first.requestId).elevator);
@@ -329,6 +330,8 @@ class CentralCostRestServerTest {
     @Test
     void shouldReleaseTheSeatOnlyOnceForRepeatedDropOff() {
 
+        // 1 και 3 στον A, 2 στον B.
+        service.newRequest(0, 2);
         service.newRequest(0, 2);
         service.newRequest(0, 2);
         assertEquals(2, ElevatorAvailability.getPeople(0));
@@ -433,9 +436,9 @@ class CentralCostRestServerTest {
         service.newRequest(0, 2);
 
         assertEquals("[{\"id\": \"A\", \"floor\": 0, \"direction\": \"IDLE\", \"status\": \"IDLE\","
-                        + " \"passengers\": 2, \"capacity\": 12, \"free\": 10},"
+                        + " \"passengers\": 1, \"capacity\": 12, \"free\": 11},"
                         + " {\"id\": \"B\", \"floor\": 0, \"direction\": \"IDLE\", \"status\": \"IDLE\","
-                        + " \"passengers\": 0, \"capacity\": 12, \"free\": 12}]",
+                        + " \"passengers\": 1, \"capacity\": 12, \"free\": 11}]",
                 service.elevatorsJson());
     }
 
@@ -522,8 +525,8 @@ class CentralCostRestServerTest {
         service = new CentralCostRestServer.RequestService(20, 200);
 
         // 19 ανελκυστήρες (A-S) x 12 επιβάτες: γεμάτοι.
-        for (int i = 0; i < 19 * 12; i++) {
-            service.newRequest(0, 199);
+        for (int i = 0; i < 19; i++) {
+            ElevatorAvailability.updatePeople(i, 12);
         }
 
         assertEquals("T", service.newRequest(0, 199).elevator);
