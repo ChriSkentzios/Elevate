@@ -165,6 +165,26 @@ class MockAssignmentServiceTest {
   }
 
   @Test
+  void statusChecksSetUpToFailInSequenceAllFail()
+          throws ElevatorRequestException {
+    final MockAssignmentService service =
+        new MockAssignmentService(2, 1).failOnStatusChecks(1, 2);
+    final String id = service.requestElevator(request(0, 2)).getRequestId();
+    assertThrows(ServiceUnavailableException.class,
+        () -> service.checkStatus(id));
+    assertThrows(ServiceUnavailableException.class,
+        () -> service.checkStatus(id));
+    assertEquals("A", elevatorOf(service.checkStatus(id)));
+  }
+
+  @Test
+  void failingCallCountStartsFromOne() {
+    final MockAssignmentService service = new MockAssignmentService(2);
+    assertThrows(IllegalArgumentException.class,
+        () -> service.failOnStatusChecks(1, 0));
+  }
+
+  @Test
   void failingCallNumbersStartFromOne() {
     final MockAssignmentService service = new MockAssignmentService(2);
     assertThrows(IllegalArgumentException.class,

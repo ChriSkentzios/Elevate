@@ -44,8 +44,11 @@ public final class MockAssignmentService implements AssignmentService {
   /** Which call of requestElevator fails, counting from 1; or NEVER. */
   private int failingRequestCall = NEVER;
 
-  /** Which call of checkStatus fails, counting from 1; or NEVER. */
+  /** The first call of checkStatus that fails, counting from 1; or NEVER. */
   private int failingStatusCheckCall = NEVER;
+
+  /** How many calls of checkStatus fail, from the first that fails. */
+  private int failingStatusCheckCount;
 
   private int requestCalls;
 
@@ -117,7 +120,22 @@ public final class MockAssignmentService implements AssignmentService {
    * @throws IllegalArgumentException If call is less than 1.
    */
   public MockAssignmentService failOnStatusCheck(final int call) {
-    failingStatusCheckCall = requirePositive(call);
+    return failOnStatusChecks(call, 1);
+  }
+
+  /**
+   * Makes calls of {@link #checkStatus} in a row fail as if the central
+   * system did not answer. Calls are counted over all requests.
+   *
+   * @param firstCall Which call fails first, counting from 1.
+   * @param count How many calls in a row fail, at least 1.
+   * @return This service, so the setting can follow the constructor.
+   * @throws IllegalArgumentException If firstCall or count is less than 1.
+   */
+  public MockAssignmentService failOnStatusChecks(final int firstCall,
+                                                  final int count) {
+    failingStatusCheckCall = requirePositive(firstCall);
+    failingStatusCheckCount = requirePositive(count);
     return this;
   }
 
@@ -165,7 +183,9 @@ public final class MockAssignmentService implements AssignmentService {
   public AssignmentResult checkStatus(final String requestId)
           throws ElevatorRequestException {
     statusCheckCalls++;
-    if (statusCheckCalls == failingStatusCheckCall) {
+    if (statusCheckCalls >= failingStatusCheckCall
+        && statusCheckCalls - failingStatusCheckCall
+            < failingStatusCheckCount) {
       throw simulatedFailure();
     }
     final String elevator = assignedElevators.get(requestId);

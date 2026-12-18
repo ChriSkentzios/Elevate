@@ -377,11 +377,48 @@ class DestinationScreenTest {
   }
 
   @Test
-  void serviceFailureWhileWaitingShowsNotRespondingWithInputOn() {
+  void unansweredStatusCheckIsTriedAgainWhileWaiting() {
     final DestinationScreen screen =
         screen(new MockAssignmentService(2, 3).failOnStatusCheck(2));
     request(screen, "2");
     checkStatus(2);
+    assertEquals(WAIT, screen.message());
+    assertFalse(screen.isInputEnabled());
+    checkStatus(2);
+    assertEquals("Take elevator A.", screen.message());
+  }
+
+  @Test
+  void answerAfterFailedCheckStartsTheCountOfFailuresAgain() {
+    final MockAssignmentService service =
+        new MockAssignmentService(2, 5).failOnStatusChecks(1, 2);
+    final DestinationScreen screen = screen(service);
+    request(screen, "2");
+    // Two failures, an answer, then the count starts again.
+    checkStatus(3);
+    assertEquals(WAIT, screen.message());
+    checkStatus(4);
+    assertEquals("Take elevator A.", screen.message());
+  }
+
+  @Test
+  void fullCentralSystemAsksUserToTryAgainLater() {
+    final FakeHttpTransport transport = new FakeHttpTransport()
+        .answer(503, "{\"error\": \"The waiting queue is full.\"}");
+    final DestinationScreen screen = screen(central(transport));
+    request(screen, "2");
+    assertEquals("The elevator system is busy right now."
+        + " Please try again in a moment.", screen.message());
+    assertEquals("2", screen.entry());
+    assertTrue(screen.isInputEnabled());
+  }
+
+  @Test
+  void serviceFailureWhileWaitingShowsNotRespondingWithInputOn() {
+    final DestinationScreen screen =
+        screen(new MockAssignmentService(2, 3).failOnStatusChecks(2, 3));
+    request(screen, "2");
+    checkStatus(4);
     assertEquals(NOT_RESPONDING, screen.message());
     assertTrue(screen.isInputEnabled());
     assertEquals(0, caller.pendingCount());

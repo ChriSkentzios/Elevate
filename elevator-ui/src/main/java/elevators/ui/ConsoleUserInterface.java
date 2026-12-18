@@ -28,6 +28,14 @@ public final class ConsoleUserInterface {
   /** How long to wait between two status checks of a waiting request. */
   static final Duration STATUS_CHECK_INTERVAL = Duration.ofSeconds(2);
 
+  /**
+   * How many status checks in a row may go unanswered before the user is
+   * told that the system is not responding. The request is still known to
+   * the central system, so a short break in the connection should not make
+   * the user ask again and get a second elevator.
+   */
+  static final int MAX_FAILED_STATUS_CHECKS = 3;
+
   private static final String WAIT_MESSAGE =
       "  No elevator is free right now. Please wait...";
 
@@ -141,14 +149,15 @@ public final class ConsoleUserInterface {
    * @param requestId The code of the waiting request.
    * @return False if the thread was interrupted while waiting, true
    *     after the elevator has been shown.
-   * @throws ServiceUnavailableException If the service does not answer a
-   *     status check.
+   * @throws ServiceUnavailableException If the service does not answer
+   *     {@link #MAX_FAILED_STATUS_CHECKS} status checks in a row.
    * @throws ElevatorRequestException If a status check is refused.
    */
   private boolean waitForAssignment(final String requestId)
           throws ElevatorRequestException {
     output.println(WAIT_MESSAGE);
     AssignmentResult status;
+    int failedChecks = 0;
     do {
       try {
         sleeper.sleep(STATUS_CHECK_INTERVAL);
@@ -158,10 +167,35 @@ public final class ConsoleUserInterface {
         Thread.currentThread().interrupt();
         return false;
       }
-      status = assignmentService.checkStatus(requestId);
-    } while (!status.isAssigned());
+      status = checkStatusOrNull(requestId, failedChecks);
+      failedChecks = status == null ? failedChecks + 1 : 0;
+    } while (status == null || !status.isAssigned());
     printAssigned(status);
     return true;
+  }
+
+  /**
+   * Checks a waiting request once.
+   *
+   * @param requestId The code of the waiting request.
+   * @param failedChecks How many checks in a row have gone unanswered.
+   * @return The status, or null if the service did not answer and fewer
+   *     than {@link #MAX_FAILED_STATUS_CHECKS} checks have failed in a row.
+   * @throws ServiceUnavailableException If this check is the last one
+   *     allowed to go unanswered.
+   * @throws ElevatorRequestException If the check is refused.
+   */
+  private AssignmentResult checkStatusOrNull(final String requestId,
+                                             final int failedChecks)
+          throws ElevatorRequestException {
+    try {
+      return assignmentService.checkStatus(requestId);
+    } catch (final ServiceUnavailableException e) {
+      if (failedChecks + 1 >= MAX_FAILED_STATUS_CHECKS) {
+        throw e;
+      }
+      return null;
+    }
   }
 
   private void printAssigned(final AssignmentResult result) {
