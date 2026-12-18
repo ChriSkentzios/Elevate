@@ -226,6 +226,48 @@ class DestinationScreenTest {
   }
 
   @Test
+  void goAgainWhileElevatorIsShownIsIgnored() {
+    final CountingService service =
+        new CountingService(new MockAssignmentService(2));
+    final DestinationScreen screen = screen(service);
+    request(screen, "2");
+    screen.submit();
+    assertEquals(0, caller.pendingCount());
+    assertEquals(1, service.calls);
+    assertEquals("A", screen.elevator());
+    assertEquals("Take elevator A.", screen.message());
+    assertTrue(screen.isShowingResult());
+  }
+
+  @Test
+  void goAgainWhileElevatorIsShownKeepsTheClearing() {
+    final DestinationScreen screen = screen();
+    request(screen, "2");
+    screen.submit();
+    scheduler.advance(TEN_SECONDS);
+    assertEquals("", screen.elevator());
+    assertEquals(PROMPT, screen.message());
+  }
+
+  @Test
+  void typingAfterElevatorIsShownAllowsTheSameDestinationAgain() {
+    final DestinationScreen screen = screen();
+    request(screen, "2");
+    request(screen, "2");
+    assertEquals("B", screen.elevator());
+  }
+
+  @Test
+  void goAgainAfterRefusalShowsTheRefusalAgain() {
+    final DestinationScreen screen = screen();
+    refusal(screen, "9");
+    screen.submit();
+    assertEquals(0, caller.pendingCount());
+    assertTrue(screen.isShowingResult());
+    assertEquals("Floor 9 is out of range (0 to 2).", screen.message());
+  }
+
+  @Test
   void serviceIsCalledOnlyWhenTheBackgroundCallRuns() {
     final CountingService service =
         new CountingService(new MockAssignmentService(2));
