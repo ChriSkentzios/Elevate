@@ -22,6 +22,10 @@ import java.util.Objects;
  * in a row is the user told that the system is not responding. The
  * request code is never shown.
  *
+ * <p>While an assigned elevator is shown, Go or Enter again without
+ * typing does nothing, so one user never asks twice for the same trip.
+ * After a refusal or "not responding", Go again tries again.
+ *
  * <p>{@link #RESULT_DISPLAY_TIME} after a result the screen clears for the
  * next user. Typing before then clears it at once, so the next user never
  * has to wait for it.
@@ -213,11 +217,13 @@ public final class DestinationScreen {
    * around it are ignored, and nothing happens if nothing else is typed.
    * Text that is not a whole number, a floor outside the building and the
    * floor of the screen are refused at once, with the console's messages,
-   * without calling the service.
+   * without calling the service. While an assigned elevator is shown, Go
+   * or Enter again without typing is ignored: the same destination would
+   * be asked for a second time, maybe from another elevator.
    */
   public void submit() {
     final String typed = entry.trim();
-    if (phase == Phase.BUSY || typed.isEmpty()) {
+    if (phase == Phase.BUSY || typed.isEmpty() || isShowingElevator()) {
       return;
     }
     cancelPendingClear();
@@ -306,6 +312,11 @@ public final class DestinationScreen {
     entry = "";
     message = PROMPT;
     elevator = "";
+  }
+
+  /** Tells whether an assigned elevator is shown until the screen clears. */
+  private boolean isShowingElevator() {
+    return phase == Phase.SHOWING && !elevator.isEmpty();
   }
 
   private void cancelPendingClear() {

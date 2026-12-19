@@ -227,11 +227,15 @@ final class DestinationPanel {
   /**
    * Builds the Exit button, at the bottom right. It is never turned off.
    */
-  private static JPanel exitBar(final Runnable onExit) {
+  private JPanel exitBar(final Runnable onExit) {
     final JButton exit = new JButton(EXIT_KEY);
     exit.setFont(font(EXIT_FONT_SIZE));
     exit.setFocusable(false);
-    exit.addActionListener(event -> onExit.run());
+    exit.addActionListener(event -> {
+      onExit.run();
+      // After No in the question the next user types on at once.
+      entryField.requestFocusInWindow();
+    });
     final JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
     bar.add(exit);
     return bar;
