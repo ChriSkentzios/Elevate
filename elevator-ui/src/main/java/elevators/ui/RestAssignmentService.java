@@ -31,7 +31,10 @@ import java.util.regex.Pattern;
  * an answer that cannot be read. A refusal that the user can act on
  * becomes a plain {@link ElevatorRequestException}: the central system's
  * own message for 400 (or a general refusal message if it gives none),
- * and "unknown request" for 404 on a status check.
+ * and "unknown request" for 404 on a status check. A 503 answer means
+ * that the central system works but its waiting queue is full, so it
+ * becomes a {@link ServiceBusyException} that asks the user to try again
+ * in a moment.
  *
  * <p>The HTTP calls go through an {@link HttpTransport}, so the unit tests
  * can give prepared answers without a network.
@@ -78,6 +81,9 @@ public final class RestAssignmentService implements AssignmentService {
   /** A status check named a request the central system does not know. */
   private static final int HTTP_NOT_FOUND = 404;
 
+  /** The waiting queue is full: the request was not taken, try later. */
+  private static final int HTTP_SERVICE_UNAVAILABLE = 503;
+
   // ---- End of the contract ------------------------------------------
 
   private static final String SCHEME = "http";
@@ -102,6 +108,11 @@ public final class RestAssignmentService implements AssignmentService {
 
   /** The same text as the simulated service uses. */
   private static final String NO_REQUEST_MESSAGE = "No request was provided.";
+
+  /** Shown for a 503 answer: the central system works but is full. */
+  static final String BUSY_MESSAGE =
+      "The elevator system is busy right now."
+      + " Please try again in a moment.";
 
   /** Shown for a 400 answer that does not say why. */
   private static final String GENERAL_REFUSAL_MESSAGE =
@@ -136,6 +147,8 @@ public final class RestAssignmentService implements AssignmentService {
    * @throws ServiceUnavailableException If the central system cannot be
    *     reached, does not answer in time, fails or answers in a way that
    *     cannot be read.
+   * @throws ServiceBusyException If the central system's waiting queue
+   *     is full (HTTP 503).
    * @throws ElevatorRequestException If the central system refuses the
    *     request (with its own message, or a general one if it gives
    *     none), or no request is given.
@@ -156,6 +169,9 @@ public final class RestAssignmentService implements AssignmentService {
         exchange(() -> transport.post(requestsUri, body));
     if (reply.statusCode() == HTTP_BAD_REQUEST) {
       throw new ElevatorRequestException(readRefusal(reply.body()));
+    }
+    if (reply.statusCode() == HTTP_SERVICE_UNAVAILABLE) {
+      throw new ServiceBusyException(BUSY_MESSAGE);
     }
     if (reply.statusCode() != HTTP_OK) {
       throw unexpectedStatus(reply);

@@ -157,6 +157,15 @@ class RestAssignmentServiceTest {
   }
 
   @Test
+  void fullQueueMeansServiceBusyWithMessageForTheUser() {
+    transport.answer(503, "{\"error\": \"The waiting queue is full.\"}");
+    final ServiceBusyException thrown =
+        assertThrows(ServiceBusyException.class, this::requestZeroToTwo);
+    assertEquals("The elevator system is busy right now."
+        + " Please try again in a moment.", thrown.getMessage());
+  }
+
+  @Test
   void timeoutMeansServiceUnavailableWithTheTimeoutAsCause() {
     final HttpTimeoutException timeout =
         new HttpTimeoutException("request timed out");

@@ -16,7 +16,11 @@ import java.util.Objects;
  * each answer, for as long as it takes; the input stays off meanwhile,
  * because the same user is still at the screen. If the service does not
  * answer, the user is told so, the destination stays on the screen and
- * pressing Go again tries again. The request code is never shown.
+ * pressing Go again tries again. While a request waits, a status check
+ * that goes unanswered is tried again at the next interval; only after
+ * {@link ConsoleUserInterface#MAX_FAILED_STATUS_CHECKS} unanswered checks
+ * in a row is the user told that the system is not responding. The
+ * request code is never shown.
  *
  * <p>{@link #RESULT_DISPLAY_TIME} after a result the screen clears for the
  * next user. Typing before then clears it at once, so the next user never
@@ -93,6 +97,9 @@ public final class DestinationScreen {
 
   /** The letter of the assigned elevator; empty if none is shown. */
   private String elevator = "";
+
+  /** Status checks in a row of the waiting request that went unanswered. */
+  private int failedStatusChecks;
 
   /** Clears a shown result; null if no clearing is scheduled. */
   private Scheduler.Cancellable pendingClear;
@@ -237,12 +244,36 @@ public final class DestinationScreen {
           result.getElevator().orElseThrow());
       return;
     }
+    failedStatusChecks = 0;
     message = WAIT_MESSAGE;
     listener.run();
-    final String requestId = result.getRequestId();
+    scheduleStatusCheck(result.getRequestId());
+  }
+
+  /** Checks the waiting request after {@link #STATUS_CHECK_INTERVAL}. */
+  private void scheduleStatusCheck(final String requestId) {
     scheduler.schedule(STATUS_CHECK_INTERVAL,
         () -> caller.call(() -> assignmentService.checkStatus(requestId),
-            this::received, this::failed));
+            this::received,
+            failure -> statusCheckFailed(requestId, failure)));
+  }
+
+  /**
+   * Checks the waiting request again if the service did not answer and
+   * the limit of unanswered checks is not reached; otherwise tells the
+   * user why the request was not served.
+   */
+  private void statusCheckFailed(final String requestId,
+                                 final ElevatorRequestException failure) {
+    if (failure instanceof ServiceUnavailableException) {
+      failedStatusChecks++;
+      if (failedStatusChecks
+          < ConsoleUserInterface.MAX_FAILED_STATUS_CHECKS) {
+        scheduleStatusCheck(requestId);
+        return;
+      }
+    }
+    failed(failure);
   }
 
   /** Tells the user why the request was not served. */

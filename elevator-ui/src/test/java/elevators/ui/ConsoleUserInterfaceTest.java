@@ -178,10 +178,24 @@ class ConsoleUserInterfaceTest {
   }
 
   @Test
+  void unansweredStatusCheckIsTriedAgainAndWaitGoesOn() throws IOException {
+    final String out = run(0, "2\nquit\n",
+        new MockAssignmentService(2, 3).failOnStatusCheck(2), sleeper);
+    assertEquals(lines(
+        "Elevator interface - floor 0 (floors 0 to 2).",
+        "Enter your destination floor, or \"quit\" to exit.",
+        PROMPT + WAIT,
+        "  Take elevator A.",
+        PROMPT + "Goodbye."), out);
+    // Three answered checks and the one that failed.
+    assertEquals(4, sleeper.pauses().size());
+  }
+
+  @Test
   void serviceFailureWhileWaitingShowsNotRespondingAndDialogueGoesOn()
       throws IOException {
     final String out = run(0, "2\n1\nquit\n",
-        new MockAssignmentService(2, 3).failOnStatusCheck(2), sleeper);
+        new MockAssignmentService(2, 3).failOnStatusChecks(2, 3), sleeper);
     assertEquals(lines(
         "Elevator interface - floor 0 (floors 0 to 2).",
         "Enter your destination floor, or \"quit\" to exit.",
@@ -190,8 +204,18 @@ class ConsoleUserInterfaceTest {
         PROMPT + WAIT,
         "  Take elevator A.",
         PROMPT + "Goodbye."), out);
-    // Two pauses before the failed check, three for the next user.
-    assertEquals(5, sleeper.pauses().size());
+    // One answered and three failed checks, three for the next user.
+    assertEquals(7, sleeper.pauses().size());
+  }
+
+  @Test
+  void fullCentralSystemAsksUserToTryAgainLater() throws IOException {
+    final FakeHttpTransport transport = new FakeHttpTransport()
+        .answer(503, "{\"error\": \"The waiting queue is full.\"}");
+    final String out = run(0, "2\nquit\n",
+        new RestAssignmentService("localhost", 8080, transport), sleeper);
+    assertTrue(out.contains(PROMPT + "  The elevator system is busy right"
+        + " now. Please try again in a moment."), out);
   }
 
   @Test
