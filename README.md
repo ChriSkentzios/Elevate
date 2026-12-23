@@ -48,6 +48,10 @@ cd elevator-ui;        mvn package; cd ..
 cd evaluation-system;  mvn package; cd ..
 ```
 
+Κάθε build βγάζει στο `target/` ένα jar που τρέχει μόνο του με
+`java -jar`. Του ανελκυστήρα έχει μέσα και τις βιβλιοθήκες του (Javalin,
+Jackson).
+
 Το `mvn package` τρέχει και τα tests. Τα `elevator-ui` και
 `evaluation-system` έχουν και `mvn verify`, που προσθέτει Checkstyle,
 SpotBugs και κάλυψη με JaCoCo (δες το README του καθενός).
@@ -75,18 +79,16 @@ SpotBugs και κάλυψη με JaCoCo (δες το README του καθενό
 
 ```powershell
 cd central-control
-java -cp target/classes central.CentralCostRestServer --floors 10 --elevators 2
+java -jar target/central-control-1.0-SNAPSHOT.jar --floors 10 --elevators 2
 ```
 
-**2. Ανελκυστήρες**, ένα πρόγραμμα για κάθε γράμμα (A → 8081, B → 8082, ...).
-Πρώτα, μία φορά, η λίστα με τις βιβλιοθήκες (Javalin, Jackson):
+**2. Ανελκυστήρες**, ένα πρόγραμμα για κάθε γράμμα (A → 8081, B → 8082, ...),
+το καθένα σε δικό του τερματικό:
 
 ```powershell
 cd elevator-control
-mvn dependency:build-classpath "-Dmdep.outputFile=cp.txt"
-$cp = "target/classes;" + (Get-Content cp.txt -Raw).Trim()
-java -cp $cp rest.ElevatorRestServer --elevator A --floors 10
-java -cp $cp rest.ElevatorRestServer --elevator B --floors 10
+java -jar target/elevator-control-1.0-SNAPSHOT.jar --elevator A --floors 10
+java -jar target/elevator-control-1.0-SNAPSHOT.jar --elevator B --floors 10
 ```
 
 Για να στέλνουν τα γεγονότα τους και στην αξιολόγηση, πρόσθεσε

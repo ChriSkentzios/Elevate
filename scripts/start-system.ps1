@@ -11,6 +11,9 @@
     4. with -Evaluation, the evaluation system (port 8070), which runs
        one scenario and keeps its window open with the results
 
+  Every program runs from its own jar (java -jar target\...jar), which
+  Maven builds first, without running the tests.
+
   With -Evaluation every elevator is started with
   --evaluation http://localhost:8070, so that it sends its events to the
   evaluation system too.
@@ -107,6 +110,11 @@ $FirstElevatorPort = 8081
 # by elevator J when there are 10 or more elevators.
 $EvaluationPort = 8070
 $EvaluationUrl = "http://localhost:$EvaluationPort"
+# The runnable jar of each module, as named in its pom.xml.
+$CentralJar = 'target/central-control-1.0-SNAPSHOT.jar'
+$ElevatorJar = 'target/elevator-control-1.0-SNAPSHOT.jar'
+$UiJar = 'target/elevator-ui-0.1.0.jar'
+$EvaluationJar = 'target/evaluation-system-0.1.0.jar'
 $StateFile = Join-Path $env:TEMP 'elevate-system.json'
 $Root = Split-Path -Parent $PSScriptRoot
 
@@ -283,26 +291,28 @@ if ($busy.Count -gt 0) {
 $java = Find-Java
 Write-Step "Java: $java"
 
-$classpathFile = Join-Path $ElevatorDir 'target\classpath.txt'
 if (-not $SkipBuild) {
   $maven = Find-Maven
   Write-Step "Maven: $maven"
-  Invoke-Maven $maven $CentralDir @('compile')
-  Invoke-Maven $maven $ElevatorDir @('compile', 'dependency:build-classpath',
-    "-Dmdep.outputFile=target/classpath.txt", '-Dmdep.includeScope=runtime')
-  if (-not $NoUi) { Invoke-Maven $maven $UiDir @('compile') }
-  if ($Evaluation) { Invoke-Maven $maven $EvaluationDir @('compile') }
+  Invoke-Maven $maven $CentralDir @('package')
+  Invoke-Maven $maven $ElevatorDir @('package')
+  if (-not $NoUi) { Invoke-Maven $maven $UiDir @('package') }
+  if ($Evaluation) { Invoke-Maven $maven $EvaluationDir @('package') }
 }
-if (-not (Test-Path $classpathFile)) {
-  throw "$classpathFile is missing. Run the script once without -SkipBuild."
+$jars = @((Join-Path $CentralDir $CentralJar), (Join-Path $ElevatorDir $ElevatorJar))
+if (-not $NoUi) { $jars += Join-Path $UiDir $UiJar }
+if ($Evaluation) { $jars += Join-Path $EvaluationDir $EvaluationJar }
+foreach ($jar in $jars) {
+  if (-not (Test-Path $jar)) {
+    throw "$jar is missing. Run the script once without -SkipBuild."
+  }
 }
-$elevatorClasspath = 'target/classes;' + (Get-Content $classpathFile -Raw).Trim()
 
 $started = @()
 try {
   Write-Step "Starting central control on port $CentralPort"
   $central = Start-Program 'central' $CentralDir $java `
-    "-cp target/classes central.CentralCostRestServer --floors $Floors --elevators $Elevators"
+    "-jar $CentralJar --floors $Floors --elevators $Elevators"
   $started += $central
   Save-State $started $ports
   Wait-Port $CentralPort $central 'Central control'
@@ -312,7 +322,7 @@ try {
     $port = $FirstElevatorPort + $i
     Write-Step "Starting elevator $letter on port $port"
     $p = Start-Program "elevator $letter" $ElevatorDir $java `
-      ("-cp `"$elevatorClasspath`" rest.ElevatorRestServer --elevator $letter --floors $Floors" +
+      ("-jar $ElevatorJar --elevator $letter --floors $Floors" +
        $(if ($Evaluation) { " --evaluation $EvaluationUrl" } else { '' }))
     $started += $p
     Save-State $started $ports
@@ -325,7 +335,7 @@ try {
   if (-not $NoUi) {
     Write-Step "Starting the user interface on floor $UiFloor"
     $ui = Start-Program 'user interface' $UiDir $java `
-      ("-cp target/classes elevators.ui.Main --gui --floor $UiFloor " +
+      ("-jar $UiJar --gui --floor $UiFloor " +
        "--floors $Floors --elevators $Elevators --port $CentralPort")
     $started += $ui
     Save-State $started $ports
@@ -341,7 +351,7 @@ try {
       " --passengers $Passengers --seed $Seed"
     } else { '' }
     $evaluator = Start-Program 'evaluation' $EvaluationDir $java `
-      ("-cp target/classes evaluation.EvaluationMain --central http://localhost:$CentralPort " +
+      ("-jar $EvaluationJar --central http://localhost:$CentralPort " +
        "--port $EvaluationPort --floors $Floors --elevators $Elevators " +
        "--scenario $scenarioArg$generated $EvaluationArgs") -KeepOpen
     $started += $evaluator
