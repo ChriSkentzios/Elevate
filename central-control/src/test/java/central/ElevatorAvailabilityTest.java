@@ -2,14 +2,14 @@ package central;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ElevatorAvailabilityTest {
 
     @BeforeEach
     void reset() {
-        ElevatorAvailability.updatePeople(0, 0);
-        ElevatorAvailability.updatePeople(1, 0);
+        ElevatorAvailability.reset();
     }
 
     @Test
@@ -23,6 +23,7 @@ class ElevatorAvailabilityTest {
         ElevatorAvailability.newEntrance(0);
 
         assertEquals(1, ElevatorAvailability.getPeople(0));
+        assertTrue(ElevatorAvailability.getAvailability(0));
     }
 
     @Test
@@ -32,6 +33,7 @@ class ElevatorAvailabilityTest {
         ElevatorAvailability.exitElevator(0);
 
         assertEquals(4, ElevatorAvailability.getPeople(0));
+        assertTrue(ElevatorAvailability.getAvailability(0));
     }
 
     @Test
@@ -82,5 +84,6 @@ class ElevatorAvailabilityTest {
         ElevatorAvailability.exitElevator(0);
 
         assertEquals(0, ElevatorAvailability.getPeople(0));
+        assertTrue(ElevatorAvailability.getAvailability(0));
     }
 }

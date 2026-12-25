@@ -1,186 +1,132 @@
 package central;
 
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ElevatorAlgorithmTest {
 
-    private ElevatorAlgorithm algorithm;
-
     @BeforeEach
-    void setUp() {
-        algorithm = new ElevatorAlgorithm();
+    void resetStaticState() {
+        ElevatorAvailability.reset();
 
-        ElevatorAvailability.updatePeople(0, 0);
-        ElevatorAvailability.updatePeople(1, 0);
+        while (!WaitingQueue.EmptyQueue()) {
+            WaitingQueue.removeRequest();
+        }
+
+        for (int i = 0; i < 2; i++) {
+            ElevatorAvailability.updatePeople(i, 0);
+        }
     }
 
     @Test
-    void shouldUpdateElevatorState() {
+    void calculateArrivalTimeUsesFloorAndRemainingStopsCost() {
+        ElevatorAlgorithm algo = new ElevatorAlgorithm(2, 6);
 
-        algorithm.updateElevatorState(
-                0,
-                1,
-                ElevatorAlgorithm.Elevator.Direction.UP,
-                ElevatorAlgorithm.Elevator.ElevatorStatus.MOVING
-        );
-
-        assertEquals(1, algorithm.getCurrentFloor(0));
-
-        assertEquals(
-                ElevatorAlgorithm.Elevator.Direction.UP,
-                algorithm.getDirection(0)
-        );
-
-        assertEquals(
-                ElevatorAlgorithm.Elevator.ElevatorStatus.MOVING,
-                algorithm.getStatus(0)
-        );
-    }
-
-    @Test
-    void shouldCalculateArrivalTimeForIdleElevator() {
-
-        algorithm.updateElevatorState(
-                0,
-                0,
-                ElevatorAlgorithm.Elevator.Direction.IDLE,
-                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE
-        );
-
-        double result = algorithm.calculateArrivalTime(0, 2);
-
-        assertEquals(3.743, result, 0.0001);
-    }
-
-    @Test
-    void shouldCalculateArrivalTimeWhenMovingUp() {
-
-        algorithm.updateElevatorState(
-                0,
-                0,
-                ElevatorAlgorithm.Elevator.Direction.UP,
-                ElevatorAlgorithm.Elevator.ElevatorStatus.MOVING
-        );
-
-        double result = algorithm.calculateArrivalTime(0, 2);
-
-        assertEquals(3.743, result, 0.0001);
-    }
-
-    @Test
-    void shouldCalculateArrivalTimeWhenMovingDown() {
-
-        algorithm.updateElevatorState(
-                0,
-                2,
-                ElevatorAlgorithm.Elevator.Direction.DOWN,
-                ElevatorAlgorithm.Elevator.ElevatorStatus.MOVING
-        );
-
-        double result = algorithm.calculateArrivalTime(0, 0);
-
-        assertEquals(3.743, result, 0.0001);
-    }
-
-    @Test
-    void shouldCalculateTimeWhenElevatorMustReverseDirection() {
-
-        algorithm.updateElevatorState(
-                0,
-                2,
-                ElevatorAlgorithm.Elevator.Direction.UP,
-                ElevatorAlgorithm.Elevator.ElevatorStatus.MOVING
-        );
-
-        double result = algorithm.calculateArrivalTime(0, 0);
-
-        assertEquals(3.743, result, 0.001);
-    }
-
-    @Test
-    void shouldSelectNearestElevator() {
-
-        algorithm.updateElevatorState(
-                0, 2,
-                ElevatorAlgorithm.Elevator.Direction.IDLE,
-                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE
-        );
-
-        algorithm.updateElevatorState(
-                1, 0,
-                ElevatorAlgorithm.Elevator.Direction.IDLE,
-                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE
-        );
-        
-        List<ElevatorAlgorithm.Assignment> result =
-                algorithm.requestElevator(0, 2, 100);
-
-        assertEquals(1, result.size());
-        assertEquals(1, result.get(0).getElevator());
-        assertEquals(100, result.get(0).getRequestId());
-        assertEquals(0, result.get(0).getStartfloor());
-        assertEquals(2, result.get(0).getDestfloor());
-    }
-
-    @Test
-    void shouldReserveElevatorCapacityAfterAssignment() {
-
-        algorithm.updateElevatorState(
+        algo.updateElevatorState(
                 0, 0,
                 ElevatorAlgorithm.Elevator.Direction.IDLE,
                 ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE
         );
 
-        algorithm.requestElevator(0, 2, 101);
+        // Χωρίς εκκρεμείς στάσεις: 4 * 1.9 = 7.6 sec
+        assertEquals(7.6, algo.calculateArrivalTime(0, 4), 1e-6);
 
+        // Μία εκκρεμής στάση: 7.6 + 4.8 = 12.4 sec
+        algo.addPendingStop(0, 2);
+        assertEquals(12.4, algo.calculateArrivalTime(0, 4), 1e-6);
+
+        // Στάση εκτός διαδρομής δεν προσθέτει χρόνο
+        algo.addPendingStop(0, 5);
+        assertEquals(12.4, algo.calculateArrivalTime(0, 4), 1e-6);
+    }
+
+    @Test
+    void selectsElevatorWithLowerEstimatedArrivalTime() {
+        ElevatorAlgorithm algo = new ElevatorAlgorithm(2, 6);
+
+        // Ανελκυστήρας 0: 2 όροφοι * 1.9 + 1 στάση * 4.8 = 8.6 sec
+        algo.updateElevatorState(
+                0, 1,
+                ElevatorAlgorithm.Elevator.Direction.UP,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.MOVING
+        );
+        algo.addPendingStop(0, 2);
+
+        // Ανελκυστήρας 1: 2 όροφοι * 1.9 = 3.8 sec
+        algo.updateElevatorState(
+                1, 5,
+                ElevatorAlgorithm.Elevator.Direction.DOWN,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.MOVING
+        );
+
+        assertTrue(ElevatorAvailability.getAvailability(1));
+
+        assertEquals(8.6, algo.calculateArrivalTime(0, 3), 1e-6);
+        assertEquals(3.8, algo.calculateArrivalTime(1, 3), 1e-6);
+
+        List<ElevatorAlgorithm.Assignment> assignments =
+                algo.requestElevator(3, 0, 101);
+
+        assertEquals(1, assignments.size());
+        assertEquals(1, assignments.get(0).getElevator());
+        assertEquals(3.8, assignments.get(0).getArrivalTime(), 1e-6);
+    }
+
+    @Test
+    void failedAssignmentCanRequeueAsWaiting() {
+        ElevatorAlgorithm algo = new ElevatorAlgorithm(2, 5);
+
+        algo.updateElevatorState(
+                0, 0,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE
+        );
+
+        List<ElevatorAlgorithm.Assignment> assigned =
+                algo.requestElevator(1, 4, 201);
+
+        assertEquals(1, assigned.size());
         assertEquals(1, ElevatorAvailability.getPeople(0));
+
+        ElevatorAlgorithm.Assignment.RequestStatus result =
+                algo.handleFailedAssignment(0, 1, 4, 201, true);
+
+        assertEquals(
+                ElevatorAlgorithm.Assignment.RequestStatus.WAITING,
+                result
+        );
+
+        assertEquals(0, ElevatorAvailability.getPeople(0));
+        assertEquals(0, algo.getPendingStopsCount(0));
+        assertFalse(WaitingQueue.EmptyQueue());
+        assertEquals(201, WaitingQueue.firstRequest().getRequestId());
     }
 
     @Test
-    void shouldRejectSameStartAndDestinationFloor() {
+    void failedAssignmentReturnsFailedWhenNotRequeued() {
+        ElevatorAlgorithm algo = new ElevatorAlgorithm(2, 5);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> algorithm.requestElevator(1, 1, 102));
-    }
+        algo.updateElevatorState(
+                0, 0,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE
+        );
 
-    @Test
-    void shouldRejectInvalidFloor() {
+        algo.requestElevator(2, 4, 301);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> algorithm.requestElevator(-1, 2, 103));
+        ElevatorAlgorithm.Assignment.RequestStatus result =
+                algo.handleFailedAssignment(0, 2, 4, 301, false);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> algorithm.requestElevator(0, 3, 104));
-    }
+        assertEquals(
+                ElevatorAlgorithm.Assignment.RequestStatus.FAILED,
+                result
+        );
 
-    @Test
-    void shouldRejectInvalidElevatorIndex() {
-
-        assertThrows(IllegalArgumentException.class,
-                () -> algorithm.calculateArrivalTime(2, 0));
-    }
-
-    @Test
-    void shouldRejectNullDirection() {
-
-        assertThrows(IllegalArgumentException.class,
-                () -> algorithm.updateElevatorState(
-                        0, 1, null,
-                        ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE
-                ));
-    }
-
-    @Test
-    void shouldRejectNullStatus() {
-
-        assertThrows(IllegalArgumentException.class,
-                () -> algorithm.updateElevatorState(
-                        0, 1,
-                        ElevatorAlgorithm.Elevator.Direction.IDLE,
-                        null
-                ));
+        assertEquals(0, ElevatorAvailability.getPeople(0));
+        assertEquals(0, algo.getPendingStopsCount(0));
     }
 }

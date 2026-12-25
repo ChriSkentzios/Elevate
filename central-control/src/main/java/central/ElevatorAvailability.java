@@ -5,11 +5,14 @@ public class ElevatorAvailability {
     private static final int ELEVATOR_COUNT = 2;
     private static final int CAPACITY = 12;
 
-    private static final int[] people = new int[ELEVATOR_COUNT]; //δημιουργία πίνακα ατόμων ανά ασανσέρ
+    private static final int[] people = new int[ELEVATOR_COUNT]; // δημιουργία πίνακα ατόμων ανά ασανσέρ
+    private static final boolean[] available = new boolean[ELEVATOR_COUNT]; // δημιουργία λογικού πίνακα χωρητικότητας
 
-    private static final boolean[] available = new boolean[ELEVATOR_COUNT]; //δημιουργία λογικού πίνακα χωρητικότητας
+    static {
+        resetAllInternal();
+    }
 
-    static {// αρχικοποίηση πινάκων
+    private static void resetAllInternal() {
         for (int i = 0; i < ELEVATOR_COUNT; i++) {
             people[i] = 0;
             available[i] = true;
@@ -18,8 +21,18 @@ public class ElevatorAvailability {
 
     private static void validateElevator(int elevator) {
         if (elevator < 0 || elevator >= ELEVATOR_COUNT) {
-        throw new IllegalArgumentException("Invalid elevator index");
+            throw new IllegalArgumentException("Invalid elevator index");
         }
+    }
+
+    public static synchronized void reset() {
+        resetAllInternal();
+    }
+
+    public static synchronized void resetElevator(int elevator) {
+        validateElevator(elevator);
+        people[elevator] = 0;
+        available[elevator] = true;
     }
 
     public static synchronized boolean getAvailability(int elevator) {
@@ -53,10 +66,11 @@ public class ElevatorAvailability {
         available[elevator] = people[elevator] < CAPACITY;
     }
 
-    public static synchronized void updatePeople(int elevator, int count) { // ανενεωνει τον αριθμο ατόμων στον ανελκυστήρα μετά από είσοδο/έξοδο
+    // Ενημερώνει τον αριθμό ατόμων στον ανελκυστήρα μετά από είσοδο/έξοδο
+    public static synchronized void updatePeople(int elevator, int count) {
         validateElevator(elevator);
         if (count < 0 || count > CAPACITY) {
-        throw new IllegalArgumentException("Invalid passenger count");
+            throw new IllegalArgumentException("Invalid passenger count");
         }
 
         people[elevator] = count;
@@ -64,3 +78,4 @@ public class ElevatorAvailability {
     }
     
 }
+
