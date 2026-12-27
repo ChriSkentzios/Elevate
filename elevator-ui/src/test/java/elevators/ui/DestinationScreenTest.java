@@ -25,7 +25,8 @@ class DestinationScreenTest {
   private static final String NOT_RESPONDING =
       "The elevator system is not responding. Please try again.";
 
-  private static final String PROMPT = "Enter your destination floor.";
+  private static final String INSTRUCTION =
+      "Type your floor and press Enter";
 
   private static final Duration TWO_SECONDS = Duration.ofSeconds(2);
 
@@ -116,9 +117,10 @@ class DestinationScreenTest {
   }
 
   @Test
-  void newScreenShowsPromptWithInputOnAndNoElevator() {
+  void newScreenShowsInstructionWithInputOnAndNoElevator() {
     final DestinationScreen screen = screen();
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
     assertEquals("", screen.entry());
     assertEquals("", screen.elevator());
     assertTrue(screen.isInputEnabled());
@@ -139,7 +141,8 @@ class DestinationScreenTest {
     screen.type("1");
     screen.type("");
     assertEquals("", screen.entry());
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
   }
 
   @Test
@@ -194,7 +197,8 @@ class DestinationScreenTest {
     screen.type("   ");
     screen.submit();
     assertEquals(0, caller.pendingCount());
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
   }
 
   @Test
@@ -202,7 +206,8 @@ class DestinationScreenTest {
     final DestinationScreen screen = screen();
     screen.submit();
     assertEquals(0, caller.pendingCount());
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
     assertTrue(screen.isInputEnabled());
   }
 
@@ -246,7 +251,8 @@ class DestinationScreenTest {
     screen.submit();
     scheduler.advance(TEN_SECONDS);
     assertEquals("", screen.elevator());
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
   }
 
   @Test
@@ -288,6 +294,47 @@ class DestinationScreenTest {
     assertFalse(screen.isInputEnabled());
     assertEquals("", screen.message());
     assertEquals("2", screen.entry());
+  }
+
+  @Test
+  void instructionIsHiddenWhileRequestIsInProgress() {
+    final DestinationScreen screen = screen();
+    screen.type("2");
+    screen.submit();
+    assertEquals("", screen.instruction());
+  }
+
+  @Test
+  void instructionIsHiddenWhileTheRequestWaits() {
+    final DestinationScreen screen =
+        screen(new MockAssignmentService(2, 3));
+    request(screen, "2");
+    assertEquals(WAIT, screen.message());
+    assertEquals("", screen.instruction());
+  }
+
+  @Test
+  void instructionIsHiddenWhileElevatorIsShown() {
+    final DestinationScreen screen = screen();
+    request(screen, "2");
+    assertEquals("A", screen.elevator());
+    assertEquals("", screen.instruction());
+  }
+
+  @Test
+  void instructionStaysBesideTheMessageAfterRefusal() {
+    final DestinationScreen screen = screen();
+    assertEquals("Floor 9 is out of range (0 to 2).", refusal(screen, "9"));
+    assertEquals(INSTRUCTION, screen.instruction());
+  }
+
+  @Test
+  void instructionStaysBesideTheMessageWhenServiceDoesNotAnswer() {
+    final DestinationScreen screen =
+        screen(new MockAssignmentService(2).failOnRequest(1));
+    request(screen, "2");
+    assertEquals(NOT_RESPONDING, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
   }
 
   @Test
@@ -509,7 +556,8 @@ class DestinationScreenTest {
     scheduler.advance(ONE_MILLISECOND);
     assertEquals("", screen.elevator());
     assertEquals("", screen.entry());
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
   }
 
   @Test
@@ -519,7 +567,8 @@ class DestinationScreenTest {
     screen.submit();
     scheduler.advance(TEN_SECONDS);
     assertEquals("", screen.entry());
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
   }
 
   @Test
@@ -529,7 +578,8 @@ class DestinationScreenTest {
     screen.type("1");
     assertEquals("1", screen.entry());
     assertEquals("", screen.elevator());
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
     assertFalse(screen.isShowingResult());
     assertEquals(0, scheduler.pendingCount());
   }
@@ -541,7 +591,8 @@ class DestinationScreenTest {
     screen.type("");
     assertEquals("", screen.entry());
     assertEquals("", screen.elevator());
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
     assertEquals(0, scheduler.pendingCount());
   }
 
@@ -550,7 +601,8 @@ class DestinationScreenTest {
     final DestinationScreen screen = screen();
     refusal(screen, "abc");
     screen.type("2");
-    assertEquals(PROMPT, screen.message());
+    assertEquals(INSTRUCTION, screen.instruction());
+    assertEquals("", screen.message());
     screen.submit();
     caller.runNext();
     assertEquals("Take elevator A.", screen.message());

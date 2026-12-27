@@ -15,6 +15,7 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 import org.junit.jupiter.api.Test;
 
@@ -30,7 +31,8 @@ import org.junit.jupiter.api.Test;
  */
 class DestinationPanelTest {
 
-  private static final String PROMPT = "Enter your destination floor.";
+  private static final String INSTRUCTION =
+      "Type your floor and press Enter";
 
   private static final String WAIT =
       "No elevator is free right now. Please wait...";
@@ -95,10 +97,34 @@ class DestinationPanelTest {
     }
   }
 
+  /** The component with the given name. */
+  private Component named(final String name) {
+    return find(c -> name.equals(c.getName())).get(0);
+  }
+
+  /** Lays out a container and everything in it, as a window would. */
+  private static void layOut(final Container parent) {
+    parent.doLayout();
+    for (final Component child : parent.getComponents()) {
+      if (child instanceof Container inner) {
+        layOut(inner);
+      }
+    }
+  }
+
+  /** The top edge of a component, measured from the container's top. */
+  private int top(final Component component) {
+    return SwingUtilities.convertPoint(component, 0, 0, container).y;
+  }
+
+  /** The bottom edge, measured from the container's top. */
+  private int bottom(final Component component) {
+    return top(component) + component.getHeight();
+  }
+
   /** The text of the label or text area with the given name. */
   private String text(final String name) {
-    final Component component =
-        find(c -> name.equals(c.getName())).get(0);
+    final Component component = named(name);
     if (component instanceof JLabel label) {
       return label.getText();
     }
@@ -164,9 +190,10 @@ class DestinationPanelTest {
   }
 
   @Test
-  void newPanelShowsPromptEmptyFieldAndEmptyLabels() {
+  void newPanelShowsInstructionEmptyFieldAndEmptyLabels() {
     panel();
-    assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
+    assertEquals(INSTRUCTION, text(DestinationPanel.INSTRUCTION_NAME));
+    assertEquals("", text(DestinationPanel.MESSAGE_NAME));
     assertEquals("", text(DestinationPanel.ENTRY_NAME));
     assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
     assertTrue(field().isEnabled());
@@ -182,6 +209,37 @@ class DestinationPanelTest {
       labels.add(button.getText());
     }
     assertEquals(List.of("Go", "Exit"), labels);
+  }
+
+  @Test
+  void instructionIsAboveTheFieldAndLargerThanTheMessage() {
+    panel();
+    container.setSize(container.getPreferredSize());
+    layOut(container);
+    final Component instruction = named(DestinationPanel.INSTRUCTION_NAME);
+    final Component message = named(DestinationPanel.MESSAGE_NAME);
+    assertTrue(bottom(instruction) <= top(field()));
+    assertTrue(bottom(field()) <= top(message));
+    assertTrue(instruction.getFont().getSize()
+        > message.getFont().getSize());
+  }
+
+  @Test
+  void instructionIsHiddenWhileElevatorIsShown() {
+    panel();
+    type("2");
+    click("Go");
+    caller.runNext();
+    assertEquals(EMPTY, text(DestinationPanel.INSTRUCTION_NAME));
+  }
+
+  @Test
+  void instructionStaysAfterRefusal() {
+    panel();
+    type("abc");
+    click("Go");
+    assertEquals(INSTRUCTION, text(DestinationPanel.INSTRUCTION_NAME));
+    assertEquals(NOT_A_NUMBER, text(DestinationPanel.MESSAGE_NAME));
   }
 
   @Test
@@ -293,7 +351,8 @@ class DestinationPanelTest {
     type("1");
     assertEquals("1", text(DestinationPanel.ENTRY_NAME));
     assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
-    assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
+    assertEquals(INSTRUCTION, text(DestinationPanel.INSTRUCTION_NAME));
+    assertEquals("", text(DestinationPanel.MESSAGE_NAME));
     assertEquals(0, scheduler.pendingCount());
   }
 
@@ -329,7 +388,8 @@ class DestinationPanelTest {
     scheduler.advance(Duration.ofSeconds(10));
     assertEquals(EMPTY, text(DestinationPanel.ELEVATOR_NAME));
     assertEquals("", text(DestinationPanel.ENTRY_NAME));
-    assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
+    assertEquals(INSTRUCTION, text(DestinationPanel.INSTRUCTION_NAME));
+    assertEquals("", text(DestinationPanel.MESSAGE_NAME));
     assertTrue(field().isEnabled());
   }
 
@@ -353,7 +413,8 @@ class DestinationPanelTest {
     type("2");
     click("Exit");
     assertEquals("2", text(DestinationPanel.ENTRY_NAME));
-    assertEquals(PROMPT, text(DestinationPanel.MESSAGE_NAME));
+    assertEquals(INSTRUCTION, text(DestinationPanel.INSTRUCTION_NAME));
+    assertEquals("", text(DestinationPanel.MESSAGE_NAME));
     assertEquals(0, caller.pendingCount());
   }
 

@@ -270,7 +270,7 @@ Goodbye.
 | `ElevatorRequestException` | A request could not be served (shown to the user)     |
 | `ServiceUnavailableException` | The service could not be reached or did not answer; carries the cause (not shown to the user) |
 | `DestinationScreen`     | What the window shows and does, without Swing: typed entry, checks, request, waiting, messages, clearing for the next user |
-| `DestinationPanel`      | The contents of the window (Swing components, no window): entry field, Go, labels and Exit button; passes what is typed to `DestinationScreen`, redraws from it |
+| `DestinationPanel`      | The contents of the window (Swing components, no window): instruction, entry field, Go, labels and Exit button; passes what is typed to `DestinationScreen`, redraws from it |
 | `SwingUserInterface`    | The window: puts a `DestinationPanel` in a `JFrame`, passes it the keyboard, asks Yes/No before Exit closes the program |
 | `BackgroundCaller`      | Interface: make a call to the service on another thread and hand its outcome back (lets the tests run each call by hand) |
 | `SwingWorkerCaller`     | The real `BackgroundCaller`, with a `SwingWorker`             |
@@ -330,13 +330,24 @@ throw `InterruptedException`, and the console code was not to change.
 +---------------------------------------------------+
 |  Elevator interface - floor 0 (floors 0 to 199).  |
 |                                                   |
+|          Type your floor and press Enter          |
 |          Destination floor: [ 125 ]  [Go]         |
 |                                                   |
-|                       A                           |
-|              Take elevator A.                     |
+|                                                   |
+|                                                   |
 |                                          [Exit]   |
 +---------------------------------------------------+
 ```
+
+The instruction "Type your floor and press Enter" is above the field, in
+larger letters than the messages. It used to be "Enter your destination
+floor." in the message area, under the field. In a test with real users
+(27/12/2026) one person did not understand at first what to do and took
+18 s for the first task, so it was moved to where the user looks first.
+It is shown whenever a floor can be typed, also after a refusal or "not
+responding", together with the message. It is hidden while a request is
+in progress or waits, and while an assigned elevator is shown, so that
+it does not ask a user who is served to type again.
 
 There are no buttons for the floors or the digits: the user types the
 destination floor in the field with the keyboard and presses Go or Enter,
@@ -349,7 +360,8 @@ on the floor) without calling the central system. The console's parsing
 (`ConsoleUserInterface.parseFloor`) is used for it, so the two cannot
 drift apart.
 
-It behaves as the console does and shows the same messages:
+Apart from the instruction, it behaves as the console does and shows the
+same messages:
 
 - An assigned elevator is shown as a large letter, with "Take elevator
   X.".
