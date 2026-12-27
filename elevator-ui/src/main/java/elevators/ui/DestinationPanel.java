@@ -24,8 +24,9 @@ import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
 
 /**
- * The contents of the window: a field to type the destination floor in, a
- * Go button, the letter of the elevator to take and a message line.
+ * The contents of the window: the instruction for the user, a field to
+ * type the destination floor in, a Go button, the letter of the elevator
+ * to take and a message line.
  *
  * <p>There are no buttons for the floors or the digits: the user types
  * the floor with the keyboard, and Enter in the field does what Go does.
@@ -55,6 +56,9 @@ final class DestinationPanel {
   /** Name of the label with the line at the top. */
   static final String TITLE_NAME = "title";
 
+  /** Name of the label with the instruction, above the field. */
+  static final String INSTRUCTION_NAME = "instruction";
+
   /** Name of the field the destination is typed in. */
   static final String ENTRY_NAME = "entry";
 
@@ -77,6 +81,8 @@ final class DestinationPanel {
 
   private static final int TITLE_FONT_SIZE = 16;
 
+  private static final int INSTRUCTION_FONT_SIZE = 28;
+
   private static final int ENTRY_FONT_SIZE = 40;
 
   private static final int ENTRY_COLUMNS = 5;
@@ -97,6 +103,8 @@ final class DestinationPanel {
 
   /** Everything the panel draws; the cursor is set on it. */
   private final JPanel root = new JPanel(new BorderLayout(GAP, GAP));
+
+  private final JLabel instructionLabel = new JLabel(EMPTY_LABEL);
 
   private final JTextField entryField = new JTextField(ENTRY_COLUMNS);
 
@@ -138,6 +146,8 @@ final class DestinationPanel {
 
     final JPanel center = new JPanel();
     center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
+    center.add(centered(styledInstruction()));
+    center.add(Box.createVerticalStrut(GAP));
     center.add(centered(entryRow()));
     center.add(Box.createVerticalStrut(GAP));
     center.add(centered(styledElevator()));
@@ -161,6 +171,7 @@ final class DestinationPanel {
         redrawingEntry = false;
       }
     }
+    instructionLabel.setText(orEmptyLabel(screen.instruction()));
     elevatorLabel.setText(orEmptyLabel(screen.elevator()));
     messageArea.setText(screen.message());
     final boolean enabled = screen.isInputEnabled();
@@ -239,6 +250,13 @@ final class DestinationPanel {
     final JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
     bar.add(exit);
     return bar;
+  }
+
+  private JLabel styledInstruction() {
+    instructionLabel.setName(INSTRUCTION_NAME);
+    instructionLabel.setFont(font(INSTRUCTION_FONT_SIZE));
+    instructionLabel.setHorizontalAlignment(SwingConstants.CENTER);
+    return instructionLabel;
   }
 
   private JLabel styledElevator() {

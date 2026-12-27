@@ -26,6 +26,9 @@ import java.util.Objects;
  * typing does nothing, so one user never asks twice for the same trip.
  * After a refusal or "not responding", Go again tries again.
  *
+ * <p>The {@link #instruction()} is separate from the {@link #message()},
+ * so it stays in place after a refusal, when the user has to type again.
+ *
  * <p>{@link #RESULT_DISPLAY_TIME} after a result the screen clears for the
  * next user. Typing before then clears it at once, so the next user never
  * has to wait for it.
@@ -49,8 +52,8 @@ public final class DestinationScreen {
   /** How long a result stays on the screen if no key is pressed. */
   static final Duration RESULT_DISPLAY_TIME = Duration.ofSeconds(10);
 
-  /** Shown while the screen waits for a destination. */
-  static final String PROMPT = "Enter your destination floor.";
+  /** Tells the user what to do; shown whenever a floor can be typed. */
+  static final String INSTRUCTION = "Type your floor and press Enter";
 
   /** The same text as the console shows, without its indent. */
   static final String WAIT_MESSAGE =
@@ -97,7 +100,7 @@ public final class DestinationScreen {
   /** The text typed so far, as typed; empty if none. */
   private String entry = "";
 
-  private String message = PROMPT;
+  private String message = "";
 
   /** The letter of the assigned elevator; empty if none is shown. */
   private String elevator = "";
@@ -154,10 +157,22 @@ public final class DestinationScreen {
   }
 
   /**
-   * Returns the message for the user: the prompt, the elevator to take,
-   * the wait message, or why the request was not served.
+   * Returns the instruction that tells the user what to do. It is not
+   * shown while the input is off, nor while an assigned elevator is shown,
+   * so that it does not ask a user who is served to type again.
    *
-   * @return The message; empty while a request is being sent.
+   * @return The instruction, or an empty text if it is not shown.
+   */
+  public String instruction() {
+    return phase == Phase.BUSY || isShowingElevator() ? "" : INSTRUCTION;
+  }
+
+  /**
+   * Returns the message for the user: the elevator to take, the wait
+   * message, or why the request was not served.
+   *
+   * @return The message; empty while the user types and while a request is
+   *     being sent.
    */
   public String message() {
     return message;
@@ -310,7 +325,7 @@ public final class DestinationScreen {
     cancelPendingClear();
     phase = Phase.TYPING;
     entry = "";
-    message = PROMPT;
+    message = "";
     elevator = "";
   }
 
