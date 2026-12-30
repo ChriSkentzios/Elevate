@@ -44,6 +44,10 @@ public class ElevatorAlgorithm {
     private final Elevator.ElevatorStatus[] status;
     private final boolean[] initialized;
 
+    // Ανελκυστήρες που δεν δέχτηκαν μια ανάθεση ή δεν απαντούν: δεν παίρνουν
+    // άλλη μέχρι να απαντήσει το GET /status τους.
+    private final boolean[] failed;
+
     // Εκκρεμείς στάσεις ανά ανελκυστήρα
     private final List<Set<Integer>> pendingStops;
 
@@ -72,6 +76,7 @@ public class ElevatorAlgorithm {
         this.direction = new Elevator.Direction[elevatorCount];
         this.status = new Elevator.ElevatorStatus[elevatorCount];
         this.initialized = new boolean[elevatorCount];
+        this.failed = new boolean[elevatorCount];
 
         this.pendingStops = new ArrayList<>(elevatorCount);
 
@@ -212,7 +217,7 @@ public class ElevatorAlgorithm {
 
         for (int i = 0; i < elevatorCount; i++) {
 
-            if (!initialized[i]) {
+            if (!initialized[i] || failed[i]) {
                 continue;
             }
 
@@ -351,6 +356,7 @@ public class ElevatorAlgorithm {
         direction[elevator] = newDirection;
         status[elevator] = newStatus;
         initialized[elevator] = true;
+        failed[elevator] = false;
 
         // Αντικατάσταση με τις πραγματικές στάσεις του REST
         pendingStops.get(elevator).clear();
@@ -617,6 +623,14 @@ public class ElevatorAlgorithm {
         return pendingStops.get(elevator).size();
     }
 
+    // Ανελκυστήρας που δεν απαντά στο GET /status
+    public synchronized void elevatorNotAnswering(int elevator) {
+
+        validateElevator(elevator);
+
+        failed[elevator] = true;
+    }
+
     // Χειρισμός αποτυχημένης ανάθεσης
     public synchronized Assignment.RequestStatus handleFailedAssignment(
             int elevator,
@@ -633,6 +647,8 @@ public class ElevatorAlgorithm {
             throw new IllegalArgumentException(
                     "Start floor and destination floor must differ");
         }
+
+        failed[elevator] = true;
 
         // Αφαίρεση των στάσεων της αποτυχημένης ανάθεσης
         removePendingStop(elevator, startFloor);

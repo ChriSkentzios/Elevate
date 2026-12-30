@@ -405,13 +405,60 @@ class CentralCostRestServerTest {
 
         service.dispatchFailed(dispatcher.sent.get(0));
 
-        // Η θέση του αιτήματος 1 πήγε στο αίτημα που περίμενε· το 1 μένει ASSIGNED.
-        assertEquals("ASSIGNED", service.get(1).status);
+        // Το 1 ξαναμπαίνει στην ουρά. Ο A δεν παίρνει αναθέσεις μέχρι να
+        // απαντήσει το /status του, οπότε περιμένουν και τα δύο.
+        assertEquals("WAITING", service.get(1).status);
+        assertNull(service.get(1).elevator);
+        assertEquals("WAITING", service.get(waiting.requestId).status);
+        assertEquals(11, ElevatorAvailability.getPeople(0));
+
+        // Ο A απαντά ότι λειτουργεί: η θέση πάει σε όποιο αίτημα περίμενε πρώτο.
+        service.statusReceived(0, new StatusPoller.Status(0,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE, List.of()));
         assertEquals("A", service.get(waiting.requestId).elevator);
+        assertEquals("WAITING", service.get(1).status);
 
         // Ένα DROPPED_OFF του 1 που έρθει αργότερα δεν ελευθερώνει δεύτερη θέση.
-        assertNull(service.handleEvent("A", "DROPPED_OFF", "1", 2));
+        assertEquals("Request 1 is not assigned to elevator A.",
+                service.handleEvent("A", "DROPPED_OFF", "1", 2));
         assertEquals(12, ElevatorAvailability.getPeople(0));
+    }
+
+    @Test
+    void shouldGiveAFailedRequestToAnotherElevator() {
+
+        RecordingDispatcher dispatcher = new RecordingDispatcher();
+        service = new CentralCostRestServer.RequestService(2, 3, dispatcher);
+        service.newRequest(0, 2);
+        assertEquals("A", service.get(1).elevator);
+
+        service.dispatchFailed(dispatcher.sent.get(0));
+
+        assertEquals("ASSIGNED", service.get(1).status);
+        assertEquals("B", service.get(1).elevator);
+        assertEquals("B", dispatcher.sent.get(1).elevator());
+        assertEquals(0, ElevatorAvailability.getPeople(0));
+    }
+
+    @Test
+    void shouldNotChooseAnElevatorThatDoesNotAnswer() {
+
+        service = new CentralCostRestServer.RequestService(2, 3);
+
+        // Ο A δεν απαντά: ο επιβάτης βλέπει από την αρχή τον B.
+        service.statusMissing(0);
+        assertEquals("B", service.newRequest(0, 2).elevator);
+
+        // Κανείς δεν απαντά: περιμένει, μέχρι να απαντήσει κάποιος.
+        service.statusMissing(1);
+        CentralCostRestServer.RequestRecord waiting = service.newRequest(0, 2);
+        assertEquals("WAITING", waiting.status);
+
+        service.statusReceived(0, new StatusPoller.Status(0,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE, List.of()));
+        assertEquals("A", waiting.elevator);
     }
 
     @Test

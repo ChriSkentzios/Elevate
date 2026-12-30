@@ -47,7 +47,8 @@ public class CentralCostRestServer {
         // Η θέση και οι στάσεις κάθε ανελκυστήρα, από το GET /status του.
         JdkAssignmentTransport statusTransport = new JdkAssignmentTransport();
         new StatusPoller(options.elevatorHost, options.elevatorPort, options.elevators,
-                statusTransport::get, Thread::sleep, service::statusReceived).start();
+                statusTransport::get, Thread::sleep, service::statusReceived,
+                service::statusMissing).start();
 
         server.createContext("/requests", new RequestsHandler(service));
         server.createContext("/events", new EventsHandler(service));
@@ -350,24 +351,41 @@ public class CentralCostRestServer {
         }
 
         // Ο ανελκυστήρας δεν πήρε ποτέ την ανάθεση (καλείται από τον
-        // AssignmentDispatcher). Η θέση που κρατήθηκε ελευθερώνεται, ώστε να
-        // μη χαθεί για πάντα. Το αίτημα μένει ASSIGNED, όπως το έχει ήδη δει
-        // η διεπαφή. Μια ανάθεση από πριν από POST /reset αγνοείται.
+        // AssignmentDispatcher). Το αίτημα ξαναμπαίνει στην ουρά ως WAITING,
+        // για να το πάρει άλλος ανελκυστήρας. Μια ανάθεση από πριν από
+        // POST /reset αγνοείται.
         synchronized void dispatchFailed(Dispatcher.Assignment assignment) {
             RequestRecord record = requestsStore.get(assignment.requestId());
             if (record == null || record.sent != assignment || record.seatReleased) {
                 return;
             }
-            record.seatReleased = true;
-            System.err.println("Error: elevator " + assignment.elevator() + " never got request "
-                    + assignment.requestId() + "; its seat is released.");
-            applyAssignments(algorithm.passengerExited(elevatorIndex(assignment.elevator())));
+            ElevatorAlgorithm.Assignment.RequestStatus status = algorithm.handleFailedAssignment(
+                    elevatorIndex(assignment.elevator()), record.startFloor,
+                    record.destinationFloor, record.requestId, true);
+            if (status == ElevatorAlgorithm.Assignment.RequestStatus.WAITING) {
+                record.status = "WAITING";
+                record.elevator = null;
+                record.sent = null;
+                System.err.println("Error: elevator " + assignment.elevator() + " never got request "
+                        + assignment.requestId() + "; it waits for another elevator.");
+            } else {
+                // Γεμάτη ουρά: το αίτημα μένει ASSIGNED, χωρίς θέση.
+                record.seatReleased = true;
+                System.err.println("Error: elevator " + assignment.elevator() + " never got request "
+                        + assignment.requestId() + " and the waiting queue is full.");
+            }
+            applyAssignments(algorithm.processWaitingQueue());
         }
 
         // Η κατάσταση ενός ανελκυστήρα από το GET /status του (StatusPoller).
         synchronized void statusReceived(int elevator, StatusPoller.Status status) {
             applyAssignments(algorithm.updateElevatorState(elevator, status.floor(),
                     status.direction(), status.state(), status.stops()));
+        }
+
+        // Ο ανελκυστήρας δεν απάντησε στο GET /status (StatusPoller).
+        synchronized void statusMissing(int elevator) {
+            algorithm.elevatorNotAnswering(elevator);
         }
 
         // GET /elevators: ό,τι ξέρει το κεντρικό για κάθε ανελκυστήρα. Οι
