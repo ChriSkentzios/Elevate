@@ -401,18 +401,26 @@ public class Path {
                 return;
             }
 
-            List<String> dropOffs = onboardDropOffs(elevator, stop);
-            List<String> pickUps = stop.getPickUp();
-
-            validateStopRequests(elevator, dropOffs, pickUps);
+            validateStopRequests(elevator,
+                    onboardDropOffs(elevator, stop), stop.getPickUp());
 
             elevator.setStatus(
                     Elevator.ElevatorStatus.DOORS_OPEN
             );
             System.out.println(elevator.getStatusLine());
             elevator.setDoors(Elevator.DoorState.OPEN);
+        }
 
-            waitFor(DOOR_OPEN_TIME);
+        // Χωρίς το κλείδωμα, ώστε να μπαίνουν νέες αναθέσεις όσο οι πόρτες
+        // είναι ανοιχτές.
+        waitFor(DOOR_OPEN_TIME);
+
+        synchronized (elevator) {
+            // Από την αρχή, για να μπει και όποιος ήρθε στο μεταξύ.
+            List<String> dropOffs = onboardDropOffs(elevator, stop);
+            List<String> pickUps = stop.getPickUp();
+
+            validateStopRequests(elevator, dropOffs, pickUps);
 
             // Ο χρόνος κάθε γεγονότος μετριέται τη στιγμή που μπαίνει ή
             // βγαίνει ο επιβάτης.

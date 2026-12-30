@@ -51,7 +51,10 @@ public class ElevatorApi {
             return error(e.getMessage());
         }
 
-        return new Response(200, statusBody(elevator));
+        // Με το κλείδωμα, γιατί οι στάσεις αλλάζουν από άλλα νήματα.
+        synchronized (elevator) {
+            return new Response(200, statusBody(elevator));
+        }
     }
 
     // POST /assignments: δύο στάσεις, παραλαβή και αποβίβαση.
