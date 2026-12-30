@@ -171,17 +171,33 @@ class ElevatorTest {
         assertEquals("A | όροφος 0 | IDLE | στάσεις: -",
                 elevator.getStatusLine());
 
+        // Δύο που κατεβαίνουν: πρώτα ο πιο ψηλός, ο 8 στον γυρισμό.
+        addRequest(elevator, "1", 9, 0);
+        addRequest(elevator, "2", 8, 1);
         elevator.setCurrentFloor(4);
-        elevator.addStop(new Stop(9));
-        elevator.addStop(new Stop(2));
-        elevator.addStop(new Stop(6));
         elevator.setDirection(Elevator.Direction.UP);
         elevator.setStatus(Elevator.ElevatorStatus.MOVING);
-        assertEquals("A | όροφος 4 | UP | στάσεις: 6, 9, 2",
+        assertEquals("A | όροφος 4 | UP | στάσεις: 9, 8, 1, 0",
                 elevator.getStatusLine());
 
-        elevator.setDirection(Elevator.Direction.DOWN);
-        assertEquals("A | όροφος 4 | DOWN | στάσεις: 2, 6, 9",
+        // Ένας που ανεβαίνει εξυπηρετείται στον δρόμο προς τα πάνω.
+        addRequest(elevator, "3", 5, 7);
+        assertEquals("A | όροφος 4 | UP | στάσεις: 5, 7, 9, 8, 1, 0",
                 elevator.getStatusLine());
+
+        // Η γραμμή δεν αλλάζει τον ανελκυστήρα.
+        assertEquals(4, elevator.getCurrentFloor());
+        assertEquals(6, elevator.getStops().size());
+    }
+
+    private void addRequest(
+            Elevator elevator, String requestId, int from, int to) {
+        Stop pickUp = new Stop(from);
+        pickUp.addPickUp(requestId);
+        elevator.addStop(pickUp);
+
+        Stop dropOff = new Stop(to);
+        dropOff.addDropOff(requestId);
+        elevator.addStop(dropOff);
     }
 }

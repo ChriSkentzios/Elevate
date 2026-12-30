@@ -225,6 +225,12 @@ class PathTest {
 
     private static void addRequest(Elevator elevator, String requestId,
                                    int startFloor, int destFloor) {
+        addStops(elevator, requestId, startFloor, destFloor);
+        Path.executeRoute(elevator, startFloor, destFloor);
+    }
+
+    private static void addStops(Elevator elevator, String requestId,
+                                 int startFloor, int destFloor) {
         synchronized (elevator) {
             Stop pickup = new Stop(startFloor);
             pickup.addPickUp(requestId);
@@ -234,8 +240,6 @@ class PathTest {
             destination.addDropOff(requestId);
             elevator.addStop(destination);
         }
-
-        Path.executeRoute(elevator, startFloor, destFloor);
     }
 
     private static void waitUntilFloor(Elevator elevator, int floor)
@@ -502,6 +506,70 @@ class PathTest {
 
             assertEquals(24, events.size());
             assertFalse(readWithoutLock.get());
+        } finally {
+            Path.setEventListener(null);
+        }
+    }
+
+    // Βραδινή κίνηση: όλοι κατεβαίνουν. Πρώτα ο πιο ψηλός, οι άλλοι στον
+    // γυρισμό, με μία διαδρομή.
+    @Test
+    void testTakesHighestPassengerFirstWhenAllGoDown()
+            throws InterruptedException {
+
+        List<String> events = recordEvents("K");
+
+        try {
+            Elevator elevator = new Elevator("K", 0, 3, 12);
+
+            synchronized (elevator) {
+                addStops(elevator, "K1", 1, 0);
+                addStops(elevator, "K2", 2, 0);
+                addStops(elevator, "K3", 3, 0);
+            }
+
+            Path.executeRoute(elevator, 1, 0);
+            waitUntilFinished(elevator);
+
+            assertEquals(List.of(
+                    "PICKED_UP K3@3",
+                    "PICKED_UP K2@2",
+                    "PICKED_UP K1@1",
+                    "DROPPED_OFF K1@0",
+                    "DROPPED_OFF K2@0",
+                    "DROPPED_OFF K3@0"), events);
+        } finally {
+            Path.setEventListener(null);
+        }
+    }
+
+    // Όποιος ανεβαίνει μπαίνει στον δρόμο προς τα πάνω· όποιος κατεβαίνει
+    // περιμένει τον γυρισμό.
+    @Test
+    void testLeavesDownPassengerForTheReturn()
+            throws InterruptedException {
+
+        List<String> events = recordEvents("J");
+
+        try {
+            Elevator elevator = new Elevator("J", 0, 3, 12);
+
+            synchronized (elevator) {
+                addStops(elevator, "J1", 0, 3);
+                addStops(elevator, "J2", 1, 0);
+                addStops(elevator, "J3", 2, 3);
+            }
+
+            Path.executeRoute(elevator, 0, 3);
+            waitUntilFinished(elevator);
+
+            assertEquals(List.of(
+                    "PICKED_UP J1@0",
+                    "PICKED_UP J3@2",
+                    "DROPPED_OFF J1@3",
+                    "DROPPED_OFF J3@3",
+                    "PICKED_UP J2@1",
+                    "DROPPED_OFF J2@0"), events);
         } finally {
             Path.setEventListener(null);
         }

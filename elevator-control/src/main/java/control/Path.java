@@ -94,19 +94,12 @@ public class Path {
                     return;
                 }
 
-                moveToFloor(elevator, nextStop.getFloor());
-
-                Stop currentStop;
-
-                // Μια ανάθεση μπορεί να προσθέτει στάση την ίδια στιγμή.
-                synchronized (elevator) {
-                    currentStop = elevator.getStopAtFloor(
-                            elevator.getCurrentFloor()
-                    );
-                }
-
-                if (currentStop != null) {
-                    serveStop(elevator, currentStop);
+                // Ένας όροφος τη φορά, ώστε να μετρούν και οι στάσεις που
+                // προστέθηκαν στο μεταξύ.
+                if (nextStop.getFloor() == elevator.getCurrentFloor()) {
+                    serveStop(elevator, nextStop);
+                } else {
+                    moveOneFloor(elevator);
                 }
             }
         } catch (RuntimeException exception) {
@@ -181,6 +174,11 @@ public class Path {
         }
     }
 
+    // Διαλέγει την επόμενη στάση και την κατεύθυνση. Πρώτα η πλησιέστερη
+    // που εξυπηρετεί την τωρινή κατεύθυνση. Αν δεν υπάρχει και δεν είναι
+    // κανείς μέσα, η πιο μακρινή: όσοι μένουν πάνω κατεβαίνουν, οπότε
+    // πηγαίνει στον πιο ψηλό και παίρνει τους άλλους στον γυρισμό (και το
+    // αντίστροφο κάτω). Αλλιώς αλλάζει κατεύθυνση.
     private static Stop chooseNextStop(Elevator elevator) {
         // Μόνο στάσεις όπου υπάρχει κάτι να γίνει τώρα.
         List<Stop> stops = new ArrayList<>();
@@ -198,78 +196,128 @@ public class Path {
         int currentFloor = elevator.getCurrentFloor();
         Elevator.Direction direction = elevator.getDirection();
 
-        for (Stop stop : stops) {
-            if (stop.getFloor() == currentFloor) {
-                return stop;
-            }
-        }
-
-        Stop selectedStop = findStopInDirection(
-                elevator, stops, direction
-        );
-
-        if (selectedStop != null) {
-            return selectedStop;
-        }
-
-        Elevator.Direction oppositeDirection =
-                direction == Elevator.Direction.UP
-                        ? Elevator.Direction.DOWN
-                        : Elevator.Direction.UP;
-
         if (direction == Elevator.Direction.IDLE) {
-            return findNearestStop(elevator, stops);
+            direction = directionOfNearest(stops, currentFloor);
         }
 
-        selectedStop = findStopInDirection(
-                elevator, stops, oppositeDirection
-        );
+        for (int i = 0; i < 2; i++) {
+            Stop nearest = null;
+            Stop farthest = null;
 
-        if (selectedStop != null) {
-            elevator.setDirection(oppositeDirection);
-            return selectedStop;
-        }
+            for (Stop stop : stops) {
+                if (!isAhead(stop, currentFloor, direction)) {
+                    continue;
+                }
 
-        return findNearestStop(elevator, stops);
-    }
+                int distance = Math.abs(stop.getFloor() - currentFloor);
 
-    private static Stop findStopInDirection(
-            Elevator elevator,
-            List<Stop> stops,
-            Elevator.Direction direction) {
+                if (hasRequestInDirection(elevator, stop, direction)
+                        && (nearest == null || distance
+                        < Math.abs(nearest.getFloor() - currentFloor))) {
+                    nearest = stop;
+                }
 
-        if (direction == Elevator.Direction.IDLE) {
-            return null;
-        }
-
-        Stop selectedStop = null;
-        int currentFloor = elevator.getCurrentFloor();
-
-        for (Stop stop : stops) {
-            int floor = stop.getFloor();
-
-            boolean ahead =
-                    direction == Elevator.Direction.UP
-                            ? floor > currentFloor
-                            : floor < currentFloor;
-
-            if (!ahead) {
-                continue;
-            }
-
-            if (hasRequestInDirection(elevator, stop, direction)) {
-                if (selectedStop == null
-                        || (direction == Elevator.Direction.UP
-                        && floor < selectedStop.getFloor())
-                        || (direction == Elevator.Direction.DOWN
-                        && floor > selectedStop.getFloor())) {
-
-                    selectedStop = stop;
+                if (farthest == null || distance
+                        > Math.abs(farthest.getFloor() - currentFloor)) {
+                    farthest = stop;
                 }
             }
+
+            if (nearest != null) {
+                elevator.setDirection(direction);
+                return nearest;
+            }
+
+            if (farthest != null && elevator.getLoad() == 0) {
+                // Στην πιο μακρινή στάση γυρίζει προς τα πίσω.
+                elevator.setDirection(farthest.getFloor() == currentFloor
+                        ? opposite(direction)
+                        : direction);
+                return farthest;
+            }
+
+            direction = opposite(direction);
         }
 
-        return selectedStop;
+        return null;
+    }
+
+    // Οι όροφοι των επόμενων στάσεων με τη σειρά: ένα αντίγραφο του
+    // ανελκυστήρα κάνει τη διαδρομή με την ίδια επιλογή στάσεων, χωρίς
+    // αναμονές.
+    static List<Integer> nextStops(Elevator elevator) {
+        Elevator copy = new Elevator(elevator.getElevatorName(),
+                elevator.getMinFloor(), elevator.getMaxFloor(),
+                Integer.MAX_VALUE);
+        copy.setCurrentFloor(elevator.getCurrentFloor());
+        copy.setDirection(elevator.getDirection());
+        elevator.getOnboard().forEach(copy::addPassenger);
+
+        for (Stop stop : elevator.getStops()) {
+            Stop stopCopy = new Stop(stop.getFloor());
+            stop.getPickUp().forEach(stopCopy::addPickUp);
+            stop.getDropOff().forEach(stopCopy::addDropOff);
+            copy.addStop(stopCopy);
+        }
+
+        List<Integer> floors = new ArrayList<>();
+        Stop next = chooseNextStop(copy);
+
+        while (next != null) {
+            if (next.getFloor() != copy.getCurrentFloor()) {
+                copy.setCurrentFloor(next.getFloor());
+            } else {
+                floors.add(next.getFloor());
+
+                for (String requestId : onboardDropOffs(copy, next)) {
+                    copy.removePassenger(requestId);
+                    next.removeDropOff(requestId);
+                }
+
+                for (String requestId : next.getPickUp()) {
+                    copy.addPassenger(requestId);
+                    next.removePickUp(requestId);
+                }
+            }
+
+            next = chooseNextStop(copy);
+        }
+
+        return floors;
+    }
+
+    private static Elevator.Direction directionOfNearest(
+            List<Stop> stops, int currentFloor) {
+
+        Stop nearest = stops.get(0);
+
+        for (Stop stop : stops) {
+            if (Math.abs(stop.getFloor() - currentFloor)
+                    < Math.abs(nearest.getFloor() - currentFloor)) {
+                nearest = stop;
+            }
+        }
+
+        return nearest.getFloor() >= currentFloor
+                ? Elevator.Direction.UP
+                : Elevator.Direction.DOWN;
+    }
+
+    // Ο τωρινός όροφος μετρά και για τις δύο κατευθύνσεις.
+    private static boolean isAhead(
+            Stop stop, int currentFloor, Elevator.Direction direction) {
+
+        return direction == Elevator.Direction.UP
+                ? stop.getFloor() >= currentFloor
+                : stop.getFloor() <= currentFloor;
+    }
+
+    private static Elevator.Direction opposite(
+            Elevator.Direction direction) {
+
+        return direction == Elevator.Direction.UP
+                ? Elevator.Direction.DOWN
+                : Elevator.Direction.UP;
     }
 
     private static boolean hasRequestInDirection(
@@ -332,65 +380,14 @@ public class Path {
         return null;
     }
 
-    private static Stop findNearestStop(
-            Elevator elevator, List<Stop> stops) {
-
-        Stop nearest = null;
-        int distance = Integer.MAX_VALUE;
-        int currentFloor = elevator.getCurrentFloor();
-
-        for (Stop stop : stops) {
-            int currentDistance = Math.abs(
-                    stop.getFloor() - currentFloor
-            );
-
-            if (currentDistance < distance) {
-                distance = currentDistance;
-                nearest = stop;
-            }
+    private static void moveOneFloor(Elevator elevator) {
+        synchronized (elevator) {
+            elevator.setStatus(Elevator.ElevatorStatus.MOVING);
+            elevator.moveOneFloor();
+            System.out.println(elevator.getStatusLine());
         }
 
-        if (nearest != null) {
-            elevator.setDirection(
-                    nearest.getFloor() > currentFloor
-                            ? Elevator.Direction.UP
-                            : Elevator.Direction.DOWN
-            );
-        }
-
-        return nearest;
-    }
-
-    private static void moveToFloor(
-            Elevator elevator, int targetFloor) {
-
-        while (elevator.getCurrentFloor() != targetFloor) {
-            synchronized (elevator) {
-                if (targetFloor > elevator.getCurrentFloor()) {
-                    elevator.setDirection(Elevator.Direction.UP);
-                } else {
-                    elevator.setDirection(Elevator.Direction.DOWN);
-                }
-
-                elevator.setStatus(Elevator.ElevatorStatus.MOVING);
-                elevator.moveOneFloor();
-                System.out.println(elevator.getStatusLine());
-            }
-
-            waitFor(FLOOR_TRAVEL_TIME);
-
-            Stop intermediateStop;
-
-            synchronized (elevator) {
-                intermediateStop = elevator.getStopAtFloor(
-                        elevator.getCurrentFloor()
-                );
-            }
-
-            if (intermediateStop != null) {
-                serveStop(elevator, intermediateStop);
-            }
-        }
+        waitFor(FLOOR_TRAVEL_TIME);
     }
 
     private static void serveStop(Elevator elevator, Stop stop) {
