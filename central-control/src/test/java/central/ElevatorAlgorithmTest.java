@@ -100,7 +100,7 @@ class ElevatorAlgorithmTest {
 
         double result = algorithm.calculateArrivalTime(0, 2);
 
-        assertEquals(3.743, result, 0.0001);
+        assertEquals(3.8, result, 0.0001);
     }
 
     @Test
@@ -115,7 +115,7 @@ class ElevatorAlgorithmTest {
 
         double result = algorithm.calculateArrivalTime(0, 2);
 
-        assertEquals(3.743, result, 0.0001);
+        assertEquals(3.8, result, 0.0001);
     }
 
     @Test
@@ -130,7 +130,7 @@ class ElevatorAlgorithmTest {
 
         double result = algorithm.calculateArrivalTime(0, 0);
 
-        assertEquals(3.743, result, 0.0001);
+        assertEquals(3.8, result, 0.0001);
     }
 
     @Test
@@ -145,7 +145,7 @@ class ElevatorAlgorithmTest {
 
         double result = algorithm.calculateArrivalTime(0, 0);
 
-        assertEquals(3.743, result, 0.001);
+        assertEquals(3.8, result, 0.001);
     }
 
     @Test

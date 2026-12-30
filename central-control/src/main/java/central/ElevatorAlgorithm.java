@@ -1,7 +1,9 @@
 package central;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public class ElevatorAlgorithm {
 
@@ -19,43 +21,46 @@ public class ElevatorAlgorithm {
         }
     }
 
-    //ορισμός σταθερών
-    private static final double TIME = 1.8715;
+    // Χρόνοι κίνησης και στάσης
+    private static final double TIME = 1.9;
+    private static final double TIME_STOP = 4.8;
 
-    // Όρια του μαθήματος: 2 έως 20 ανελκυστήρες, 3 έως 200 όροφοι.
+    // Όρια συστήματος
     public static final int MIN_ELEVATORS = 2;
     public static final int MAX_ELEVATORS = 20;
     public static final int MIN_FLOORS = 3;
     public static final int MAX_FLOORS = 200;
 
-    // Προεπιλογή, ίδια με πριν: 2 ανελκυστήρες, 3 όροφοι (0-2).
     public static final int DEFAULT_ELEVATOR_COUNT = 2;
     public static final int DEFAULT_FLOOR_COUNT = 3;
 
     private final int elevatorCount;
     private final int floorCount;
 
-    //λήψη κατάστασης ανελκυστήρων από REST
+    // Κατάσταση ανελκυστήρων από REST
     private final int[] currentFloor;
     private final Elevator.Direction[] direction;
     private final Elevator.ElevatorStatus[] status;
-
     private final boolean[] initialized;
+
+    // Εκκρεμείς στάσεις ανά ανελκυστήρα
+    private final List<Set<Integer>> pendingStops;
 
     public ElevatorAlgorithm() {
         this(DEFAULT_ELEVATOR_COUNT, DEFAULT_FLOOR_COUNT);
     }
 
-    // Κτίριο με elevatorCount ανελκυστήρες και floorCount ορόφους (0 έως floorCount - 1).
     public ElevatorAlgorithm(int elevatorCount, int floorCount) {
 
         if (elevatorCount < MIN_ELEVATORS || elevatorCount > MAX_ELEVATORS) {
-            throw new IllegalArgumentException("Elevator count must be between "
+            throw new IllegalArgumentException(
+                    "Elevator count must be between "
                     + MIN_ELEVATORS + " and " + MAX_ELEVATORS);
         }
 
         if (floorCount < MIN_FLOORS || floorCount > MAX_FLOORS) {
-            throw new IllegalArgumentException("Floor count must be between "
+            throw new IllegalArgumentException(
+                    "Floor count must be between "
                     + MIN_FLOORS + " and " + MAX_FLOORS);
         }
 
@@ -66,9 +71,16 @@ public class ElevatorAlgorithm {
         this.direction = new Elevator.Direction[elevatorCount];
         this.status = new Elevator.ElevatorStatus[elevatorCount];
         this.initialized = new boolean[elevatorCount];
+
+        this.pendingStops = new ArrayList<>(elevatorCount);
+
+        for (int i = 0; i < elevatorCount; i++) {
+            direction[i] = Elevator.Direction.IDLE;
+            status[i] = Elevator.ElevatorStatus.IDLE;
+            pendingStops.add(new LinkedHashSet<>());
+        }
     }
 
-    // Πόσοι ανελκυστήρες και πόσοι όροφοι (0 έως getFloorCount() - 1).
     public int getElevatorCount() {
         return elevatorCount;
     }
@@ -78,6 +90,7 @@ public class ElevatorAlgorithm {
     }
 
     public static class Assignment {
+
         private final int elevator;
         private final int startfloor;
         private final int destfloor;
@@ -88,10 +101,17 @@ public class ElevatorAlgorithm {
             WAITING,
             ASSIGNED,
             COMPLETED,
-            CANCELLED
+            CANCELLED,
+            FAILED
         }
 
-        public Assignment(int elevator, int startfloor, int destfloor, double arrivalTime, int requestId) {
+        public Assignment(
+                int elevator,
+                int startfloor,
+                int destfloor,
+                double arrivalTime,
+                int requestId) {
+
             this.elevator = elevator;
             this.startfloor = startfloor;
             this.destfloor = destfloor;
@@ -119,28 +139,29 @@ public class ElevatorAlgorithm {
             return requestId;
         }
     }
-        
 
-    public synchronized List<Assignment> requestElevator(int userFloor, int destfloor, int id) {
+    // Δημιουργία νέου αιτήματος
+    public synchronized List<Assignment> requestElevator(
+            int userFloor, int destfloor, int id) {
 
         validateFloor(userFloor);
         validateFloor(destfloor);
 
         if (userFloor == destfloor) {
-            throw new IllegalArgumentException("Start floor and destination floor must differ");
+            throw new IllegalArgumentException(
+                    "Start floor and destination floor must differ");
         }
 
         List<Assignment> assignments = new ArrayList<>();
 
-        // σειρά FIFO για ουρά: αν περιμένουν ήδη αιτήματα, το νέο μπαίνει
-        // στο τέλος της ουράς και εξυπηρετείται με τη σειρά του, όχι πριν
-        // από αυτά. Επιστρέφονται οι αναθέσεις όσων εξυπηρετήθηκαν τώρα.
+        // Διατήρηση FIFO σειράς
         if (!WaitingQueue.EmptyQueue()) {
 
-            WaitingQueue.Request request = WaitingQueue.addRequest(userFloor, destfloor, id);
+            WaitingQueue.Request request =
+                    WaitingQueue.addRequest(userFloor, destfloor, id);
 
             if (request == null) {
-            throw new IllegalStateException("Waiting queue is full");
+                throw new IllegalStateException("Waiting queue is full");
             }
 
             return processWaitingQueue();
@@ -148,28 +169,41 @@ public class ElevatorAlgorithm {
 
         int selectedElevator = findBestElevator(userFloor);
 
-        // Αν δεν υπάρχει διαθέσιμος ανελκυστήρας, το αίτημα προστίθεται στην ουρά
-       if (selectedElevator == -1) {
-         WaitingQueue.Request request = WaitingQueue.addRequest(userFloor, destfloor, id);
+        // Δεν υπάρχει διαθέσιμος ανελκυστήρας
+        if (selectedElevator == -1) {
 
-         if (request == null) {
-           throw new IllegalStateException("Waiting queue is full");
-         }
+            WaitingQueue.Request request =
+                    WaitingQueue.addRequest(userFloor, destfloor, id);
 
-         return assignments;
-       }
-        // δέσμευση χωρητικότητας ανελκυστήρα
+            if (request == null) {
+                throw new IllegalStateException("Waiting queue is full");
+            }
+
+            return assignments;
+        }
+
+        // Υπολογισμός πριν από την καταχώριση των νέων στάσεων
+        double arrivalTime =
+                calculateArrivalTime(selectedElevator, userFloor);
+
+        // Δέσμευση χωρητικότητας
         ElevatorAvailability.newEntrance(selectedElevator);
 
-        double arrivalTime = calculateArrivalTime(selectedElevator, userFloor);
+        // Καταχώριση στάσεων επιβάτη
+        addPendingStop(selectedElevator, userFloor);
+        addPendingStop(selectedElevator, destfloor);
 
-        assignments.add(new Assignment(selectedElevator, userFloor, destfloor, arrivalTime, id));
+        assignments.add(new Assignment(
+                selectedElevator,
+                userFloor,
+                destfloor,
+                arrivalTime,
+                id));
 
         return assignments;
-
     }
-    
-    //Επιλογή του διαθέσιμου ανελκυστήρα με τον μικρότερο εκτιμώμενο χρόνο άφιξης
+
+    // Επιλογή ανελκυστήρα με τον μικρότερο χρόνο άφιξης
     private int findBestElevator(int userFloor) {
 
         int selectedElevator = -1;
@@ -181,17 +215,17 @@ public class ElevatorAlgorithm {
                 continue;
             }
 
-            // ενημέρωση κατάστασης ανελκυστήρα για επιλογή
             if (!ElevatorAvailability.getAvailability(i)) {
                 continue;
             }
 
             double arrivalTime = calculateArrivalTime(i, userFloor);
 
-            // Σε ισοπαλία χρόνου κερδίζει όποιος έχει λιγότερους επιβάτες,
-            // αλλιώς ο πρώτος ανελκυστήρας τα παίρνει όλα.
             boolean faster = arrivalTime < minimumTime;
-            boolean tieButEmptier = arrivalTime == minimumTime
+
+            boolean tieButEmptier =
+                    Double.compare(arrivalTime, minimumTime) == 0
+                    && selectedElevator != -1
                     && ElevatorAvailability.getPeople(i)
                     < ElevatorAvailability.getPeople(selectedElevator);
 
@@ -204,7 +238,7 @@ public class ElevatorAlgorithm {
         return selectedElevator;
     }
 
-    //Επεξεργασία αιτημάτων ουράς αναμονής
+    // Επεξεργασία FIFO ουράς αναμονής
     public synchronized List<Assignment> processWaitingQueue() {
 
         List<Assignment> assignments = new ArrayList<>();
@@ -218,40 +252,54 @@ public class ElevatorAlgorithm {
             }
 
             int startFloor = request.getStartfloor();
-            int destfloor = request.getDestfloor();
-            int selectedElevator = findBestElevator(startFloor);
+            int destFloor = request.getDestfloor();
             int id = request.getRequestId();
 
-            // Το αίτημα παραμένει στην ουρά αν δεν υπάρχει διαθέσιμος ανελκυστήρας
+            int selectedElevator = findBestElevator(startFloor);
+
             if (selectedElevator == -1) {
                 break;
             }
 
+            double arrivalTime =
+                    calculateArrivalTime(selectedElevator, startFloor);
+
             ElevatorAvailability.newEntrance(selectedElevator);
 
-            double arrivalTime = calculateArrivalTime(selectedElevator, startFloor);
+            addPendingStop(selectedElevator, startFloor);
+            addPendingStop(selectedElevator, destFloor);
 
-            assignments.add(new Assignment(selectedElevator, startFloor, destfloor, arrivalTime, id));
+            assignments.add(new Assignment(
+                    selectedElevator,
+                    startFloor,
+                    destFloor,
+                    arrivalTime,
+                    id));
 
-            // Αφαίρεση μετά την επιτυχημένη ανάθεση.
             WaitingQueue.removeRequest();
         }
 
         return assignments;
     }
 
-    // αποβίβαση επιβάτη
+    // Αποβίβαση επιβάτη
     public synchronized List<Assignment> passengerExited(int elevator) {
 
         validateElevator(elevator);
+
+        removePendingStop(elevator, currentFloor[elevator]);
 
         ElevatorAvailability.exitElevator(elevator);
 
         return processWaitingQueue();
     }
 
-    // Ενημέρωση κατάστασης ανελκυστήρα μέσω REST
-    public synchronized List<Assignment> updateElevatorState(int elevator, int floor, Elevator.Direction newDirection, Elevator.ElevatorStatus newStatus) {
+    // Ενημέρωση κατάστασης από REST
+    public synchronized List<Assignment> updateElevatorState(
+            int elevator,
+            int floor,
+            Elevator.Direction newDirection,
+            Elevator.ElevatorStatus newStatus) {
 
         validateElevator(elevator);
         validateFloor(floor);
@@ -267,58 +315,309 @@ public class ElevatorAlgorithm {
 
         initialized[elevator] = true;
 
-        // Επανεξέταση της ουράς μετά την ενημέρωση
+        if (newStatus == Elevator.ElevatorStatus.STOPPED
+                || newStatus == Elevator.ElevatorStatus.IDLE) {
+
+            removePendingStop(elevator, floor);
+        }
+
         return processWaitingQueue();
     }
 
-    //Υπολογισμός εκτιμώμενου χρόνου άφιξης
-    public synchronized double calculateArrivalTime(int elevator, int userFloor) {
+    // Νέα έκδοση ενημέρωσης κατάστασης με στάσεις από GET /status
+    public synchronized List<Assignment> updateElevatorState(
+            int elevator,
+            int floor,
+            Elevator.Direction newDirection,
+            Elevator.ElevatorStatus newStatus,
+            List<Integer> stops) {
+
+        validateElevator(elevator);
+        validateFloor(floor);
+
+        if (newDirection == null || newStatus == null || stops == null) {
+            throw new IllegalArgumentException(
+                    "Direction, status and stops cannot be null");
+        }
+
+        // Έλεγχος όλων των ορόφων πριν από την ενημέρωση
+        for (int stop : stops) {
+            validateFloor(stop);
+        }
+
+        currentFloor[elevator] = floor;
+        direction[elevator] = newDirection;
+        status[elevator] = newStatus;
+        initialized[elevator] = true;
+
+        // Αντικατάσταση με τις πραγματικές στάσεις του REST
+        pendingStops.get(elevator).clear();
+
+        for (int stop : stops) {
+            if (stop != floor) {
+                pendingStops.get(elevator).add(stop);
+            }
+        }
+
+        return processWaitingQueue();
+    }
+
+    // Υπολογισμός πραγματικότερου εκτιμώμενου χρόνου άφιξης
+    // Υπολογισμός πραγματικότερου εκτιμώμενου χρόνου άφιξης
+    public synchronized double calculateArrivalTime(
+        int elevator, int userFloor) {
 
         validateElevator(elevator);
         validateFloor(userFloor);
 
         int elevatorFloor = currentFloor[elevator];
-        int distance;
 
         // Ακίνητος ανελκυστήρας
-        if (status[elevator] != Elevator.ElevatorStatus.MOVING || direction[elevator] == Elevator.Direction.IDLE) {
-            distance = Math.abs(elevatorFloor - userFloor);
-        } else if (direction[elevator] == Elevator.Direction.UP) { // Κίνηση προς τα πάνω
+        if (status[elevator] != Elevator.ElevatorStatus.MOVING
+            || direction[elevator] == Elevator.Direction.IDLE) {
 
-            if (userFloor >= elevatorFloor) {
-                distance = userFloor - elevatorFloor;
-            } else {
-                distance = (floorCount - 1 - elevatorFloor) + (floorCount - 1 - userFloor);
+            int distance = Math.abs(elevatorFloor - userFloor);
+
+            int stops = countStopsBetween(
+                elevator, elevatorFloor, userFloor);
+
+            return distance * TIME + stops * TIME_STOP;
+        }
+
+        // Κίνηση προς τα πάνω
+        if (direction[elevator] == Elevator.Direction.UP) {
+
+            // Ο επιβάτης βρίσκεται προς την τρέχουσα κατεύθυνση
+            if (userFloor > elevatorFloor) {
+
+                int distance = userFloor - elevatorFloor;
+
+                int stops = countStopsBetween(
+                    elevator, elevatorFloor, userFloor);
+
+                return distance * TIME + stops * TIME_STOP;
             }
 
-        } else { // Κίνηση προς τα κάτω
+            // Πρέπει πρώτα να ολοκληρώσει την ανοδική διαδρομή
+            int turnaround = findFarthestStop(elevator, true);
 
-            if (userFloor <= elevatorFloor) {
-                distance = elevatorFloor - userFloor;
-            } else {
-                distance = elevatorFloor + userFloor;
+            int distance = (turnaround - elevatorFloor) + (turnaround - userFloor);
+
+            int outboundStops = countStopsInDirection(
+                elevator, elevatorFloor, turnaround, true);
+
+            int returnStops = countStopsOnReturnRoute(
+                elevator, turnaround, userFloor);
+
+            return distance * TIME
+                + (outboundStops + returnStops) * TIME_STOP;
+        }
+
+        // Κίνηση προς τα κάτω
+        if (direction[elevator] == Elevator.Direction.DOWN) {
+
+            // Ο επιβάτης βρίσκεται προς την τρέχουσα κατεύθυνση
+            if (userFloor < elevatorFloor) {
+
+                int distance = elevatorFloor - userFloor;
+
+                int stops = countStopsBetween(
+                    elevator, elevatorFloor, userFloor);
+
+                return distance * TIME + stops * TIME_STOP;
+            }
+
+            // Πρέπει πρώτα να ολοκληρώσει την καθοδική διαδρομή
+            int turnaround = findFarthestStop(elevator, false);
+
+            int distance =
+                (elevatorFloor - turnaround)
+                + (userFloor - turnaround);
+
+            int outboundStops = countStopsInDirection(
+                elevator, elevatorFloor, turnaround, false);
+
+            int returnStops = countStopsOnReturnRoute(
+                elevator, turnaround, userFloor);
+
+            return distance * TIME
+                + (outboundStops + returnStops) * TIME_STOP;
+        }
+
+        return Math.abs(elevatorFloor - userFloor) * TIME;
+    }
+
+    // Εύρεση τελευταίας προγραμματισμένης στάσης στην τρέχουσα κατεύθυνση
+    private int findFarthestStop(int elevator, boolean upward) {
+
+        int current = currentFloor[elevator];
+        int farthest = current;
+
+        for (int stop : pendingStops.get(elevator)) {
+
+            if (upward && stop > current && stop > farthest) {
+                farthest = stop;
+            }
+
+            if (!upward && stop < current && stop < farthest) {
+                farthest = stop;
             }
         }
 
-        return distance * TIME;
+        return farthest;
+    }
+    
+    // Στάσεις σε απευθείας διαδρομή
+    private int countStopsBetween(
+            int elevator, int fromFloor, int toFloor) {
+
+        int min = Math.min(fromFloor, toFloor);
+        int max = Math.max(fromFloor, toFloor);
+
+        int count = 0;
+
+        for (int stop : pendingStops.get(elevator)) {
+
+            if (stop > min && stop < max) {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    // Στάσεις στην αρχική κατεύθυνση κίνησης
+    private int countStopsInDirection(
+        int elevator,
+        int current,
+        int turnaround,
+        boolean upward) {
+
+        int count = 0;
+
+        for (int stop : pendingStops.get(elevator)) {
+
+            if (upward && stop > current && stop <= turnaround) {
+                count++;
+            }
+
+            if (!upward && stop < current && stop >= turnaround) {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    // Στάσεις σε διαδρομή που περιλαμβάνει αλλαγή κατεύθυνσης
+    // Στάσεις στη διαδρομή επιστροφής μετά την αλλαγή κατεύθυνσης
+    private int countStopsOnReturnRoute(
+        int elevator,
+        int turnaround,
+        int userFloor) {
+
+        int min = Math.min(turnaround, userFloor);
+        int max = Math.max(turnaround, userFloor);
+
+        int count = 0;
+
+        for (int stop : pendingStops.get(elevator)) {
+
+            if (stop > min && stop < max) {
+                count++;
+            }
+        }
+
+        return count;
+    }
+    // Προσθήκη εκκρεμούς στάσης
+    public synchronized void addPendingStop(int elevator, int floor) {
+
+        validateElevator(elevator);
+        validateFloor(floor);
+
+        if (floor != currentFloor[elevator]) {
+            pendingStops.get(elevator).add(floor);
+        }
+    }
+
+    // Αφαίρεση εκκρεμούς στάσης
+    public synchronized void removePendingStop(int elevator, int floor) {
+
+        validateElevator(elevator);
+        validateFloor(floor);
+
+        pendingStops.get(elevator).remove(floor);
+    }
+
+    // Πλήθος εκκρεμών στάσεων
+    public synchronized int getPendingStopsCount(int elevator) {
+
+        validateElevator(elevator);
+
+        return pendingStops.get(elevator).size();
+    }
+
+    // Χειρισμός αποτυχημένης ανάθεσης
+    public synchronized Assignment.RequestStatus handleFailedAssignment(
+            int elevator,
+            int startFloor,
+            int destFloor,
+            int requestId,
+            boolean requeue) {
+
+        validateElevator(elevator);
+        validateFloor(startFloor);
+        validateFloor(destFloor);
+
+        if (startFloor == destFloor) {
+            throw new IllegalArgumentException(
+                    "Start floor and destination floor must differ");
+        }
+
+        // Αφαίρεση των στάσεων της αποτυχημένης ανάθεσης
+        removePendingStop(elevator, startFloor);
+        removePendingStop(elevator, destFloor);
+
+        // Αποδέσμευση της χωρητικότητας
+        ElevatorAvailability.exitElevator(elevator);
+
+        // Επαναφορά στην ουρά, εφόσον ζητείται
+        if (requeue) {
+
+            WaitingQueue.Request request =
+                    WaitingQueue.addRequest(
+                            startFloor, destFloor, requestId);
+
+            if (request != null) {
+                return Assignment.RequestStatus.WAITING;
+            }
+        }
+
+        return Assignment.RequestStatus.FAILED;
     }
 
     // Επιστροφή τρέχοντος ορόφου
     public synchronized int getCurrentFloor(int elevator) {
 
         validateElevator(elevator);
+
         return currentFloor[elevator];
     }
 
     // Επιστροφή κατεύθυνσης
     public synchronized Elevator.Direction getDirection(int elevator) {
+
         validateElevator(elevator);
+
         return direction[elevator];
     }
 
     // Επιστροφή κατάστασης
     public synchronized Elevator.ElevatorStatus getStatus(int elevator) {
+
         validateElevator(elevator);
+
         return status[elevator];
     }
 
@@ -326,7 +625,8 @@ public class ElevatorAlgorithm {
     private void validateElevator(int elevator) {
 
         if (elevator < 0 || elevator >= elevatorCount) {
-            throw new IllegalArgumentException("Invalid elevator index");
+            throw new IllegalArgumentException(
+                    "Invalid elevator index: " + elevator);
         }
     }
 
@@ -334,8 +634,8 @@ public class ElevatorAlgorithm {
     private void validateFloor(int floor) {
 
         if (floor < 0 || floor >= floorCount) {
-            throw new IllegalArgumentException("Invalid floor");
+            throw new IllegalArgumentException(
+                    "Invalid floor: " + floor);
         }
     }
-
 }
