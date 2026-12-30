@@ -44,6 +44,11 @@ public class CentralCostRestServer {
         RequestService service = new RequestService(options.elevators, options.floors, dispatcher);
         dispatcher.start(service::dispatchFailed);
 
+        // Η θέση και οι στάσεις κάθε ανελκυστήρα, από το GET /status του.
+        JdkAssignmentTransport statusTransport = new JdkAssignmentTransport();
+        new StatusPoller(options.elevatorHost, options.elevatorPort, options.elevators,
+                statusTransport::get, Thread::sleep, service::statusReceived).start();
+
         server.createContext("/requests", new RequestsHandler(service));
         server.createContext("/events", new EventsHandler(service));
         server.createContext("/config", new ConfigHandler(options.floors, options.elevators));
@@ -288,8 +293,8 @@ public class CentralCostRestServer {
 
         // Γεγονός από ανελκυστήρα (σύμβαση REST, ενότητα 6). Επιστρέφει τον
         // λόγο της άρνησης, ή null.
-        //  - Κάθε γεγονός λέει πού βρίσκεται ο ανελκυστήρας· ο αλγόριθμος
-        //    μαθαίνει τη θέση του μόνο από αυτά, δηλαδή μόνο στις στάσεις.
+        //  - Κάθε γεγονός λέει πού βρίσκεται ο ανελκυστήρας. Ανάμεσα στις
+        //    στάσεις τη θέση του τη δίνει το GET /status (StatusPoller).
         //  - PICKED_UP και DROPPED_OFF πρέπει να αφορούν αίτημα που έχει
         //    ανατεθεί σε αυτόν τον ανελκυστήρα.
         //  - DROPPED_OFF ελευθερώνει τη θέση του αιτήματος μία μόνο φορά· αν
@@ -357,6 +362,12 @@ public class CentralCostRestServer {
             System.err.println("Error: elevator " + assignment.elevator() + " never got request "
                     + assignment.requestId() + "; its seat is released.");
             applyAssignments(algorithm.passengerExited(elevatorIndex(assignment.elevator())));
+        }
+
+        // Η κατάσταση ενός ανελκυστήρα από το GET /status του (StatusPoller).
+        synchronized void statusReceived(int elevator, StatusPoller.Status status) {
+            applyAssignments(algorithm.updateElevatorState(elevator, status.floor(),
+                    status.direction(), status.state(), status.stops()));
         }
 
         // GET /elevators: ό,τι ξέρει το κεντρικό για κάθε ανελκυστήρα. Οι

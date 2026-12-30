@@ -21,9 +21,10 @@ public class ElevatorAlgorithm {
         }
     }
 
-    // Χρόνοι κίνησης και στάσης
+    // Χρόνοι κίνησης, ίδιοι με του ανελκυστήρα (κλάση Path):
+    // 1,9 s ανά όροφο και 3 s ανά στάση (πόρτες ανοιχτές).
     private static final double TIME = 1.9;
-    private static final double TIME_STOP = 4.8;
+    private static final double TIME_STOP = 3.0;
 
     // Όρια συστήματος
     public static final int MIN_ELEVATORS = 2;
@@ -167,7 +168,7 @@ public class ElevatorAlgorithm {
             return processWaitingQueue();
         }
 
-        int selectedElevator = findBestElevator(userFloor);
+        int selectedElevator = findBestElevator(userFloor, destfloor);
 
         // Δεν υπάρχει διαθέσιμος ανελκυστήρας
         if (selectedElevator == -1) {
@@ -184,7 +185,7 @@ public class ElevatorAlgorithm {
 
         // Υπολογισμός πριν από την καταχώριση των νέων στάσεων
         double arrivalTime =
-                calculateArrivalTime(selectedElevator, userFloor);
+                calculateArrivalTime(selectedElevator, userFloor, destfloor);
 
         // Δέσμευση χωρητικότητας
         ElevatorAvailability.newEntrance(selectedElevator);
@@ -204,7 +205,7 @@ public class ElevatorAlgorithm {
     }
 
     // Επιλογή ανελκυστήρα με τον μικρότερο χρόνο άφιξης
-    private int findBestElevator(int userFloor) {
+    private int findBestElevator(int userFloor, int destFloor) {
 
         int selectedElevator = -1;
         double minimumTime = Double.MAX_VALUE;
@@ -219,7 +220,8 @@ public class ElevatorAlgorithm {
                 continue;
             }
 
-            double arrivalTime = calculateArrivalTime(i, userFloor);
+            double arrivalTime =
+                    calculateArrivalTime(i, userFloor, destFloor);
 
             boolean faster = arrivalTime < minimumTime;
 
@@ -255,14 +257,14 @@ public class ElevatorAlgorithm {
             int destFloor = request.getDestfloor();
             int id = request.getRequestId();
 
-            int selectedElevator = findBestElevator(startFloor);
+            int selectedElevator = findBestElevator(startFloor, destFloor);
 
             if (selectedElevator == -1) {
                 break;
             }
 
             double arrivalTime =
-                    calculateArrivalTime(selectedElevator, startFloor);
+                    calculateArrivalTime(selectedElevator, startFloor, destFloor);
 
             ElevatorAvailability.newEntrance(selectedElevator);
 
@@ -372,9 +374,11 @@ public class ElevatorAlgorithm {
 
         int elevatorFloor = currentFloor[elevator];
 
-        // Ακίνητος ανελκυστήρας
-        if (status[elevator] != Elevator.ElevatorStatus.MOVING
-            || direction[elevator] == Elevator.Direction.IDLE) {
+        // Ελεύθερος ανελκυστήρας, ή με ανοιχτές πόρτες στον όροφο του επιβάτη.
+        // Αλλιώς οι ανοιχτές πόρτες δεν αλλάζουν τη διαδρομή που του μένει.
+        if (direction[elevator] == Elevator.Direction.IDLE
+            || (status[elevator] != Elevator.ElevatorStatus.MOVING
+                && userFloor == elevatorFloor)) {
 
             int distance = Math.abs(elevatorFloor - userFloor);
 
@@ -445,6 +449,61 @@ public class ElevatorAlgorithm {
         }
 
         return Math.abs(elevatorFloor - userFloor) * TIME;
+    }
+
+    // Χρόνος άφιξης μαζί με την κατεύθυνση του επιβάτη. Ο ανελκυστήρας
+    // παίρνει στον δρόμο του μόνο όποιον πάει προς τα εκεί που κινείται.
+    // Για τους άλλους μετρά και η διαδρομή μέχρι να γυρίσει.
+    public synchronized double calculateArrivalTime(
+            int elevator, int userFloor, int destFloor) {
+
+        validateFloor(destFloor);
+        double directTime = calculateArrivalTime(elevator, userFloor);
+
+        int floor = currentFloor[elevator];
+        boolean up = direction[elevator] == Elevator.Direction.UP;
+        boolean sameDirection = (destFloor > userFloor) == up;
+        boolean ahead = up ? userFloor > floor : userFloor < floor;
+        boolean doorsOpenHere = userFloor == floor
+                && status[elevator] != Elevator.ElevatorStatus.MOVING;
+
+        if (direction[elevator] == Elevator.Direction.IDLE
+                || (sameDirection && (ahead || doorsOpenHere))) {
+            return directTime;
+        }
+
+        // Γυρίζει στην πιο μακρινή στάση, ή στον επιβάτη αν είναι πιο πέρα.
+        int turnaround = findFarthestStop(elevator, up);
+        turnaround = up
+                ? Math.max(turnaround, userFloor)
+                : Math.min(turnaround, userFloor);
+
+        // Όποιος πάει προς την ίδια κατεύθυνση αλλά έμεινε πίσω περιμένει
+        // και τη δεύτερη στροφή.
+        int secondTurn = userFloor;
+        if (sameDirection) {
+            for (int stop : pendingStops.get(elevator)) {
+                secondTurn = up
+                        ? Math.min(secondTurn, stop)
+                        : Math.max(secondTurn, stop);
+            }
+        }
+
+        int distance = Math.abs(turnaround - floor)
+                + Math.abs(turnaround - secondTurn)
+                + Math.abs(secondTurn - userFloor);
+
+        int low = Math.min(floor, Math.min(turnaround, secondTurn));
+        int high = Math.max(floor, Math.max(turnaround, secondTurn));
+        int stops = 0;
+
+        for (int stop : pendingStops.get(elevator)) {
+            if (stop >= low && stop <= high && stop != userFloor) {
+                stops++;
+            }
+        }
+
+        return distance * TIME + stops * TIME_STOP;
     }
 
     // Εύρεση τελευταίας προγραμματισμένης στάσης στην τρέχουσα κατεύθυνση

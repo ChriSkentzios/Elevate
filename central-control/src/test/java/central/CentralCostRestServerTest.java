@@ -3,6 +3,8 @@ package central;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CentralCostRestServerTest {
@@ -410,6 +412,20 @@ class CentralCostRestServerTest {
         // Ένα DROPPED_OFF του 1 που έρθει αργότερα δεν ελευθερώνει δεύτερη θέση.
         assertNull(service.handleEvent("A", "DROPPED_OFF", "1", 2));
         assertEquals(12, ElevatorAvailability.getPeople(0));
+    }
+
+    @Test
+    void shouldUseTheStopsFromStatusWhenChoosing() {
+
+        // Ο A είναι στο ισόγειο αλλά ανεβαίνει στον 2ο, ο B ελεύθερος στον 1ο.
+        service.statusReceived(0, new StatusPoller.Status(0,
+                ElevatorAlgorithm.Elevator.Direction.UP,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.MOVING, List.of(2)));
+        service.statusReceived(1, new StatusPoller.Status(1,
+                ElevatorAlgorithm.Elevator.Direction.IDLE,
+                ElevatorAlgorithm.Elevator.ElevatorStatus.IDLE, List.of()));
+
+        assertEquals("B", service.newRequest(0, 2).elevator);
     }
 
     @Test

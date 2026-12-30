@@ -14,6 +14,7 @@ class JdkAssignmentTransport implements AssignmentTransport {
 
     static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
     static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(5);
+    static final Duration STATUS_TIMEOUT = Duration.ofSeconds(1);
 
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(CONNECT_TIMEOUT)
@@ -28,5 +29,22 @@ class JdkAssignmentTransport implements AssignmentTransport {
                 .build();
 
         return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
+    // GET για το /status των ανελκυστήρων: το σώμα μιας απάντησης 200,
+    // αλλιώς IOException. Μικρό χρονικό όριο, γιατί η ερώτηση επαναλαμβάνεται
+    // κάθε δευτερόλεπτο.
+    String get(String url) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(STATUS_TIMEOUT)
+                .GET()
+                .build();
+
+        HttpResponse<String> response = client.send(request,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (response.statusCode() != 200) {
+            throw new IOException("HTTP " + response.statusCode());
+        }
+        return response.body();
     }
 }
