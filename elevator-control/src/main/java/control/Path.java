@@ -95,9 +95,14 @@ public class Path {
 
                 moveToFloor(elevator, nextStop.getFloor());
 
-                Stop currentStop = elevator.getStopAtFloor(
-                        elevator.getCurrentFloor()
-                );
+                Stop currentStop;
+
+                // Μια ανάθεση μπορεί να προσθέτει στάση την ίδια στιγμή.
+                synchronized (elevator) {
+                    currentStop = elevator.getStopAtFloor(
+                            elevator.getCurrentFloor()
+                    );
+                }
 
                 if (currentStop != null) {
                     serveStop(elevator, currentStop);
