@@ -1,7 +1,6 @@
 package control;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -147,32 +146,18 @@ public class Elevator {
                 + ", Load: " + getLoad() + "/" + capacity;
     }
 
-    // Μια γραμμή για την κονσόλα, π.χ. "A | όροφος 4 | UP | στάσεις: 6, 9".
-    // Πρώτα οι στάσεις προς τα εκεί που κινείται, μετά της επιστροφής.
+    // Μια γραμμή για την κονσόλα, π.χ. "A | όροφος 4 | UP | στάσεις: 6, 9",
+    // με τις στάσεις στη σειρά που θα γίνουν.
     public String getStatusLine() {
         String state = status == ElevatorStatus.MOVING
                 ? direction.toString()
                 : status.toString();
 
-        List<Integer> ahead = new ArrayList<>();
-        List<Integer> behind = new ArrayList<>();
+        List<Integer> nextStops = Path.nextStops(this);
 
-        for (Stop stop : stops) {
-            boolean isAhead = direction == Direction.DOWN
-                    ? stop.getFloor() <= currentFloor
-                    : stop.getFloor() >= currentFloor;
-            (isAhead ? ahead : behind).add(stop.getFloor());
-        }
-
-        Comparator<Integer> nearestFirst = Comparator.comparingInt(
-                floor -> Math.abs(floor - currentFloor));
-        ahead.sort(nearestFirst);
-        behind.sort(nearestFirst);
-        ahead.addAll(behind);
-
-        String floors = ahead.isEmpty()
+        String floors = nextStops.isEmpty()
                 ? "-"
-                : ahead.toString().replaceAll("[\\[\\]]", "");
+                : nextStops.toString().replaceAll("[\\[\\]]", "");
 
         return elevatorName + " | όροφος " + currentFloor
                 + " | " + state + " | στάσεις: " + floors;
