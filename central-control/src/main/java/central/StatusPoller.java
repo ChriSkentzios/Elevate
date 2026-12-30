@@ -4,13 +4,14 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 // Ρωτά κάθε δευτερόλεπτο το GET /status κάθε ανελκυστήρα (σύμβαση REST,
 // ενότητα 5), ώστε ο αλγόριθμος να ξέρει τη θέση του και τις στάσεις που
-// του μένουν και όταν κινείται, όχι μόνο όταν σταματά. Για όποιον δεν
-// απαντά μένει ό,τι ήταν γνωστό.
+// του μένουν και όταν κινείται, όχι μόνο όταν σταματά. Όποιον δεν απαντά
+// τον αναφέρει στον onNoAnswer, ώστε να μην πάρει αναθέσεις.
 class StatusPoller {
 
     static final long INTERVAL_MS = 1000;
@@ -37,16 +38,19 @@ class StatusPoller {
     private final StatusTransport transport;
     private final Sleeper sleeper;
     private final BiConsumer<Integer, Status> listener;
+    private final IntConsumer onNoAnswer;
 
     // Ο ανελκυστήρας με θέση i (A = 0) ακούει στη θύρα firstPort + i.
     StatusPoller(String host, int firstPort, int elevatorCount, StatusTransport transport,
-                 Sleeper sleeper, BiConsumer<Integer, Status> listener) {
+                 Sleeper sleeper, BiConsumer<Integer, Status> listener,
+                 IntConsumer onNoAnswer) {
         this.host = host;
         this.firstPort = firstPort;
         this.elevatorCount = elevatorCount;
         this.transport = transport;
         this.sleeper = sleeper;
         this.listener = listener;
+        this.onNoAnswer = onNoAnswer;
     }
 
     // Ξεκινά το νήμα· daemon, ώστε να μην κρατά ζωντανό το πρόγραμμα.
@@ -72,6 +76,7 @@ class StatusPoller {
             try {
                 status = parse(transport.get("http://" + host + ":" + (firstPort + i) + "/status"));
             } catch (IOException e) {
+                onNoAnswer.accept(i);
                 continue;
             }
             if (status == null) {

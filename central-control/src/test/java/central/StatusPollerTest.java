@@ -46,6 +46,7 @@ class StatusPollerTest {
     void shouldAskEveryElevatorAndSkipThoseThatDoNotAnswer() throws InterruptedException {
         List<String> urls = new ArrayList<>();
         List<Integer> answered = new ArrayList<>();
+        List<Integer> silent = new ArrayList<>();
 
         StatusPoller poller = new StatusPoller("localhost", 8081, 2, url -> {
             urls.add(url);
@@ -53,11 +54,12 @@ class StatusPollerTest {
                 throw new IOException("Connection refused");
             }
             return MOVING;
-        }, millis -> { }, (elevator, status) -> answered.add(elevator));
+        }, millis -> { }, (elevator, status) -> answered.add(elevator), silent::add);
 
         poller.pollOnce();
 
         assertEquals(List.of("http://localhost:8081/status", "http://localhost:8082/status"), urls);
         assertEquals(List.of(1), answered);
+        assertEquals(List.of(0), silent);
     }
 }
