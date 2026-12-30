@@ -164,4 +164,24 @@ class ElevatorTest {
         assertThrows(IllegalStateException.class,
                 () -> elevator.setDoors(Elevator.DoorState.OPEN));
     }
+
+    @Test
+    void testStatusLineShowsFloorStateAndNextStops() {
+        Elevator elevator = new Elevator("A", 0, 9, 12);
+        assertEquals("A | όροφος 0 | IDLE | στάσεις: -",
+                elevator.getStatusLine());
+
+        elevator.setCurrentFloor(4);
+        elevator.addStop(new Stop(9));
+        elevator.addStop(new Stop(2));
+        elevator.addStop(new Stop(6));
+        elevator.setDirection(Elevator.Direction.UP);
+        elevator.setStatus(Elevator.ElevatorStatus.MOVING);
+        assertEquals("A | όροφος 4 | UP | στάσεις: 6, 9, 2",
+                elevator.getStatusLine());
+
+        elevator.setDirection(Elevator.Direction.DOWN);
+        assertEquals("A | όροφος 4 | DOWN | στάσεις: 2, 6, 9",
+                elevator.getStatusLine());
+    }
 }

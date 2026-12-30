@@ -80,6 +80,7 @@ public class Path {
                                     Elevator.ElevatorStatus.IDLE
                             );
                             activeElevators.remove(elevator);
+                            System.out.println(elevator.getStatusLine());
 
                             idleEvent = event(elevator,
                                     ElevatorEvent.Type.IDLE, null);
@@ -175,6 +176,7 @@ public class Path {
         synchronized (Path.class) {
             synchronized (elevator) {
                 elevator.reset();
+                System.out.println(elevator.getStatusLine());
             }
         }
     }
@@ -372,6 +374,7 @@ public class Path {
 
                 elevator.setStatus(Elevator.ElevatorStatus.MOVING);
                 elevator.moveOneFloor();
+                System.out.println(elevator.getStatusLine());
             }
 
             waitFor(FLOOR_TRAVEL_TIME);
@@ -406,6 +409,7 @@ public class Path {
             elevator.setStatus(
                     Elevator.ElevatorStatus.DOORS_OPEN
             );
+            System.out.println(elevator.getStatusLine());
             elevator.setDoors(Elevator.DoorState.OPEN);
 
             waitFor(DOOR_OPEN_TIME);

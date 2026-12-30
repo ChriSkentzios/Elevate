@@ -180,6 +180,7 @@ public class ElevatorRoute {
             // Προσθέτουμε και τις δύο στάσεις στον ανελκυστήρα.
             selectedElevator.addStop(pickupStop);
             selectedElevator.addStop(destinationStop);
+            System.out.println(selectedElevator.getStatusLine());
         }
 
         // Αν κινείται ήδη, το Path δεν ξεκινά δεύτερο worker.
