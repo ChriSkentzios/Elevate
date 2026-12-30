@@ -324,6 +324,42 @@ class PathTest {
         return events;
     }
 
+    // Με ανοιχτές πόρτες η νέα ανάθεση μπαίνει αμέσως, και ο επιβάτης που
+    // περιμένει στον ίδιο όροφο προλαβαίνει να μπει.
+    @Test
+    void testAcceptsRequestWhileDoorsAreOpen()
+            throws InterruptedException {
+
+        List<String> events = recordEvents("L");
+
+        try {
+            Elevator elevator = new Elevator("L", 0, 2, 12);
+            addRequest(elevator, "L1", 0, 1);
+
+            long timeout = System.currentTimeMillis() + 2000;
+
+            while (elevator.getDoors() != Elevator.DoorState.OPEN
+                    && System.currentTimeMillis() < timeout) {
+                Thread.sleep(10);
+            }
+
+            long start = System.currentTimeMillis();
+            addRequest(elevator, "L2", 0, 1);
+            assertTrue(System.currentTimeMillis() - start < 1000,
+                    "The request waited for the doors to close");
+
+            waitUntilFinished(elevator);
+
+            assertEquals(List.of(
+                    "PICKED_UP L1@0",
+                    "PICKED_UP L2@0",
+                    "DROPPED_OFF L1@1",
+                    "DROPPED_OFF L2@1"), events);
+        } finally {
+            Path.setEventListener(null);
+        }
+    }
+
     // Reset ενώ κινείται: σταματά αμέσως, ξαναγυρνά στον όροφο 0 και δεν
     // στέλνει κανένα γεγονός για το παλιό αίτημα.
     @Test
