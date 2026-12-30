@@ -2,10 +2,12 @@ package control;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -418,5 +420,54 @@ class PathTest {
 
         assertEquals(0, elevator.getCurrentFloor());
         assertEquals(Elevator.ElevatorStatus.IDLE, elevator.getStatus());
+    }
+
+    // Αναθέσεις από πολλά νήματα όσο κινείται: παραδίδονται όλες, και το
+    // νήμα κίνησης δεν ψάχνει ποτέ τις στάσεις χωρίς το κλείδωμα.
+    @Test
+    void testConcurrentRequestsNeverStopTheElevator()
+            throws InterruptedException {
+
+        AtomicBoolean readWithoutLock = new AtomicBoolean();
+        Elevator elevator = new Elevator("M", 0, 2, 12) {
+            @Override
+            public Stop getStopAtFloor(int floor) {
+                if (!Thread.holdsLock(this)) {
+                    readWithoutLock.set(true);
+                }
+                return super.getStopAtFloor(floor);
+            }
+        };
+        List<String> events = recordEvents("M");
+
+        try {
+            List<Thread> threads = new ArrayList<>();
+
+            for (int i = 0; i < 12; i++) {
+                String requestId = "M" + i;
+                int startFloor = i % 3;
+                Thread thread = new Thread(() -> addRequest(elevator,
+                        requestId, startFloor, (startFloor + 1) % 3));
+                threads.add(thread);
+                thread.start();
+                Thread.sleep(200);
+            }
+
+            for (Thread thread : threads) {
+                thread.join();
+            }
+
+            long timeout = System.currentTimeMillis() + 60000;
+
+            while (events.size() < 24
+                    && System.currentTimeMillis() < timeout) {
+                Thread.sleep(100);
+            }
+
+            assertEquals(24, events.size());
+            assertFalse(readWithoutLock.get());
+        } finally {
+            Path.setEventListener(null);
+        }
     }
 }
