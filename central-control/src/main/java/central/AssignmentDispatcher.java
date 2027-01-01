@@ -70,32 +70,46 @@ class AssignmentDispatcher implements Dispatcher {
         }
     }
 
-    // Μία προσπάθεια ανά ανελκυστήρα, χωρίς επαναλήψεις: όποιος δεν
-    // απαντήσει με 2xx αναφέρεται, ώστε το κεντρικό να το πει σε όποιον
-    // ζήτησε το reset.
+    // Μία προσπάθεια ανά ανελκυστήρα, και μία δεύτερη, αμέσως, μόνο αν η
+    // πρώτη δεν πάρει καμία απάντηση (IOException, π.χ. κομμένη σύνδεση).
+    // Χωρίς τις καθυστερήσεις των αναθέσεων, γιατί στο reset το κεντρικό
+    // περιμένει και δεν δέχεται αιτήματα. Μια απάντηση που δεν είναι 2xx
+    // δεν ξαναδοκιμάζεται. Όποιος δεν απαντήσει τελικά με 2xx αναφέρεται,
+    // ώστε το κεντρικό να το πει σε όποιον ζήτησε το reset.
     @Override
     public List<String> resetElevators() {
         List<String> notReset = new ArrayList<>();
         for (int i = 0; i < queues.size(); i++) {
             String elevator = CentralCostRestServer.RequestService.elevatorName(i);
             String url = "http://" + host + ":" + (firstPort + i) + "/reset";
-            String problem;
-            try {
-                int status = transport.post(url, "{}");
-                if (status >= 200 && status < 300) {
-                    continue;
-                }
-                problem = "HTTP " + status;
-            } catch (IOException e) {
-                problem = e.toString();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                problem = "interrupted";
+            String problem = resetOne(elevator, url);
+            if (problem != null) {
+                System.err.println("Error: elevator " + elevator + " was not reset (" + problem + ").");
+                notReset.add(elevator);
             }
-            System.err.println("Error: elevator " + elevator + " was not reset (" + problem + ").");
-            notReset.add(elevator);
         }
         return notReset;
+    }
+
+    // Ένα reset, με τη δεύτερη προσπάθεια σε IOException. null αν πέτυχε,
+    // αλλιώς η περιγραφή του προβλήματος.
+    private String resetOne(String elevator, String url) {
+        try {
+            int status;
+            try {
+                status = transport.post(url, "{}");
+            } catch (IOException first) {
+                System.err.println("Warning: resetting elevator " + elevator
+                        + " failed (" + first + "), trying once more.");
+                status = transport.post(url, "{}");
+            }
+            return (status >= 200 && status < 300) ? null : "HTTP " + status;
+        } catch (IOException e) {
+            return e.toString();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "interrupted";
+        }
     }
 
     // Πόσες αναθέσεις περιμένουν ακόμα να σταλούν (για τα tests).

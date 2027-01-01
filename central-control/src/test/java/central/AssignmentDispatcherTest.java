@@ -129,10 +129,48 @@ class AssignmentDispatcherTest {
     @Test
     void shouldReportElevatorsThatWereNotReset() {
 
-        // Ο A δεν απαντά, ο B απαντά 404 (π.χ. παλιά έκδοση), ο C δέχεται.
-        FakeTransport transport = new FakeTransport(-1, 404, 200);
+        // Ο A δεν απαντά ούτε στη δεύτερη προσπάθεια, ο B απαντά 404
+        // (π.χ. παλιά έκδοση, χωρίς δεύτερη προσπάθεια), ο C δέχεται.
+        FakeTransport transport = new FakeTransport(-1, -1, 404, 200);
 
         assertEquals(List.of("A", "B"), dispatcher(transport).resetElevators());
+        assertEquals(4, transport.urls.size());
+    }
+
+    @Test
+    void shouldResetAnElevatorWhenTheSecondAttemptSucceeds() {
+
+        // Η σύνδεση με τον A κόβεται στην πρώτη προσπάθεια· η δεύτερη πετυχαίνει.
+        FakeTransport transport = new FakeTransport(-1, 200, 200, 200);
+
+        assertEquals(List.of(), dispatcher(transport).resetElevators());
+
+        assertEquals(List.of("http://localhost:8081/reset", "http://localhost:8081/reset",
+                "http://localhost:8082/reset", "http://localhost:8083/reset"), transport.urls);
+        // Η δεύτερη προσπάθεια γίνεται αμέσως.
+        assertEquals(List.of(), sleeps);
+    }
+
+    @Test
+    void shouldReportAnElevatorWhenBothAttemptsFail() {
+
+        // Ο A δεν απαντά ούτε στη δεύτερη προσπάθεια· δεν γίνεται τρίτη.
+        FakeTransport transport = new FakeTransport(-1, -1, 200, 200);
+
+        assertEquals(List.of("A"), dispatcher(transport).resetElevators());
+
+        assertEquals(List.of("http://localhost:8081/reset", "http://localhost:8081/reset",
+                "http://localhost:8082/reset", "http://localhost:8083/reset"), transport.urls);
+        assertEquals(List.of(), sleeps);
+    }
+
+    @Test
+    void shouldNotRetryAResetThatGotAnAnswer() {
+
+        // Ο A απαντά 500· η απάντηση ήρθε, άρα δεν ξαναδοκιμάζεται.
+        FakeTransport transport = new FakeTransport(500, 200, 200);
+
+        assertEquals(List.of("A"), dispatcher(transport).resetElevators());
         assertEquals(3, transport.urls.size());
     }
 
