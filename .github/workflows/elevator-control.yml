@@ -23,15 +23,22 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          # Checkstyle 14 needs JDK 21 to run; the code is still
+          # compiled for Java 17 (maven.compiler.release in pom.xml).
+          java-version: "21"
           cache: maven
 
-      - name: Build and test
+      - name: Build, test and analyse
         run: mvn -B verify
 
-      - name: Keep the test reports
+      - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: elevator-control-reports
-          path: elevator-control/target/surefire-reports
+          path: |
+            elevator-control/target/site/jacoco
+            elevator-control/target/reports
+            elevator-control/target/spotbugsXml.xml
+            elevator-control/target/checkstyle-result.xml
+            elevator-control/target/surefire-reports
